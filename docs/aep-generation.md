@@ -62,25 +62,43 @@ same pure conversion: it preserves field order while excluding `IsDeleted`
 (case-insensitively), fields of type `textarea`, and fields with
 `filterable: false`.
 
-`buildSObjectNames` pluralizes the object base name for selectors and domains,
-removes underscores and `__c`, and applies an optional uppercase prefix.
-`buildServiceNames` uses the supplied basename without pluralization.
-Selector-method, criteria and action names preserve the supplied class name;
-their test names truncate the base to 36 characters before appending `Test`.
-SObject and service names do not apply that truncation. Field-injection names
-default to `SelectorInclusion_<object base>Fields` and are capped at 40 characters.
-These helpers construct names; they do not validate all Apex identifier rules.
+SObject API names start with an ASCII letter. The object portion can contain
+ASCII letters, digits and single interior underscores. Custom object, custom
+metadata and platform event names accept `__c`, `__mdt` and `__e` respectively,
+with an optional namespace followed by `__`. The namespace starts with a
+letter and contains only letters or digits. Generated Apex and metadata
+references retain the full API name.
+
+`buildSObjectNames` strips the namespace and suffix for generated names. It
+pluralizes the base for selectors and domains, removing underscores before
+applying any uppercase prefix. It uses the unqualified object name for
+application-factory binding record names. Field injection derives its default
+`SelectorInclusion_<object base>Fields` from the unqualified name with
+underscores removed, then truncates the base to fit the 40-character limit.
+
+Apex type names start with a letter and use letters, digits and underscores.
+Final generated type names have a 40-character limit. Selector-method, criteria
+and action tests truncate their base to 36 characters before appending `Test`.
+Service and SObject tests append `Test` to the full base. Metadata developer
+names also start with a letter and have a 40-character limit. They allow only
+single interior underscores. Invalid names throw `invalid-identifier` during
+planning.
 
 `PathResolver` defaults to `main/classes`, `main/schema` and `test/classes`,
 with subdirectories by artifact area. Pass an `AepLayout` to customize those
-three roots. Plans contain relative paths, not an output base directory.
+three roots. Each plan path is relative to the output base. Preview and apply
+reject absolute paths and paths that resolve outside the base, including
+through symbolic links, with `path-outside-output`.
 
 ## Pure plans and flavors
 
 Each builder returns `{ artifacts }`; each artifact has `id`, `relativePath`
 and rendered `content`. Templates are internal TypeScript strings rendered with
 Eta, without runtime template-file reads. Plan construction performs no disk
-inspection or writes.
+inspection or writes. XML templates escape all value substitutions and reject characters forbidden by
+XML 1.0 with `invalid-xml-value`. The option
+schemas accept numeric strings such as `62.0` and `1000.0` for API version
+and binding sequence, respectively.
 
 | Builder                                | Output and flavor support                                                                                |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -96,6 +114,13 @@ Requesting an unsupported template/flavor combination throws `template-missing`.
 For fflib selectors and domains, set `includeBinding: false`.
 `combinePlans(...plans)` concatenates artifacts; duplicate paths are rejected
 later by the engine rather than merged.
+
+The exact path and content fixtures under `test/fixtures/golden/` cover each
+supported builder and flavor. Refresh them after an intentional output change.
+
+```sh
+UPDATE_GOLDEN=1 TS_NODE_PROJECT=test/tsconfig.json npx mocha test/aep/artifactGoldens.test.ts
+```
 
 ## Apply a plan
 
@@ -123,7 +148,9 @@ const applied = await GenerationEngine.execute(plan, { baseDir, overwrite: 'skip
 
 `execute` first rejects duplicate relative paths. A dry run returns empty
 `created` and `skipped` arrays and all resolved paths in `wouldCreate`; it does
-not inspect existing files or enforce an overwrite policy. A real run checks
+not check whether targets exist or enforce an overwrite policy. It still runs
+path containment, plan-collision and symbolic-link checks, so invalid output
+paths fail in dry runs too. A real run checks
 existence and applies `overwrite` (the default), `skip`, or `error`. The `error`
 policy rejects an existing target before any writes start. Results use resolved
 paths, and `created` includes overwritten files. Writes create parent directories

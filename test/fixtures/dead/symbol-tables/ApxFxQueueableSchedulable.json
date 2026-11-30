@@ -1,0 +1,85 @@
+{
+  "constructors": [],
+  "externalReferences": [],
+  "id": "ApxFxQueueableSchedulable",
+  "innerClasses": [],
+  "interfaces": ["System.Queueable", "System.Schedulable", "Database.Stateful"],
+  "key": "ApxFxQueueableSchedulable",
+  "methods": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 17,
+        "line": 2
+      },
+      "modifiers": ["public"],
+      "name": "execute",
+      "parameters": [
+        {
+          "name": "ctx",
+          "type": "QueueableContext"
+        }
+      ],
+      "references": [],
+      "returnType": "void",
+      "type": null
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 17,
+        "line": 3
+      },
+      "modifiers": ["public"],
+      "name": "execute",
+      "parameters": [
+        {
+          "name": "ctx",
+          "type": "SchedulableContext"
+        }
+      ],
+      "references": [],
+      "returnType": "void",
+      "type": null
+    }
+  ],
+  "name": "ApxFxQueueableSchedulable",
+  "namespace": null,
+  "parentClass": "",
+  "properties": [],
+  "tableDeclaration": {
+    "annotations": [],
+    "location": {
+      "column": 14,
+      "line": 1
+    },
+    "modifiers": ["public"],
+    "name": "ApxFxQueueableSchedulable",
+    "references": [],
+    "type": "ApxFxQueueableSchedulable"
+  },
+  "variables": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 42,
+        "line": 2
+      },
+      "modifiers": [],
+      "name": "ctx",
+      "references": [],
+      "type": "System.QueueableContext"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 44,
+        "line": 3
+      },
+      "modifiers": [],
+      "name": "ctx",
+      "references": [],
+      "type": "System.SchedulableContext"
+    }
+  ]
+}

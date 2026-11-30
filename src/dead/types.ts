@@ -11,9 +11,13 @@ export type SymbolMethod = {
   location?: { line: number; column: number };
 };
 
+export type SymbolProperty = Pick<SymbolMethod, 'name' | 'annotations' | 'modifiers'>;
+
 export type SymbolTable = {
   tableDeclaration: { annotations: SymbolAnnotation[]; modifiers: string[] };
   methods: SymbolMethod[];
+  properties?: SymbolProperty[];
+  variables?: SymbolProperty[];
   interfaces: string[];
   parentClass: string;
   innerClasses: SymbolTable[];
@@ -36,6 +40,8 @@ export type DeadClassFinding = {
   /** Suppressed classes only: whether the final surviving graph has no inbound references. */
   wouldBeDead?: boolean;
   referrers: ComponentRef[];
+  /** All inbound referrers before any classification rounds. */
+  inboundReferrers?: ComponentRef[];
   subject?: ComponentRef;
   blockedBy?: ComponentRef[];
 };
@@ -59,11 +65,14 @@ export type DeadCodeResult = {
   manifestDir?: string;
   manifestFiles?: string[];
   wouldWrite?: string[];
+  staleFiles?: string[];
+  incompleteDependencyTargets?: string[];
 };
 
-export type QueryResult<T> = { records: T[] };
+export type QueryResult<T> = { records: T[]; done: boolean; totalSize: number };
 
 export type ToolingConnection = {
+  query?<T>(soql: string): Promise<QueryResult<T>>;
   autoFetchQuery<T>(soql: string): Promise<QueryResult<T>>;
 };
 

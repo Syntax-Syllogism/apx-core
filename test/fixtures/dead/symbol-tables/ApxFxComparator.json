@@ -1,0 +1,71 @@
+{
+  "constructors": [],
+  "externalReferences": [],
+  "id": "ApxFxComparator",
+  "innerClasses": [],
+  "interfaces": ["System.Comparator"],
+  "key": "ApxFxComparator",
+  "methods": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 20,
+        "line": 2
+      },
+      "modifiers": ["public"],
+      "name": "compare",
+      "parameters": [
+        {
+          "name": "a",
+          "type": "Account"
+        },
+        {
+          "name": "b",
+          "type": "Account"
+        }
+      ],
+      "references": [],
+      "returnType": "Integer",
+      "type": null
+    }
+  ],
+  "name": "ApxFxComparator",
+  "namespace": null,
+  "parentClass": "",
+  "properties": [],
+  "tableDeclaration": {
+    "annotations": [],
+    "location": {
+      "column": 14,
+      "line": 1
+    },
+    "modifiers": ["public"],
+    "name": "ApxFxComparator",
+    "references": [],
+    "type": "ApxFxComparator"
+  },
+  "variables": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 36,
+        "line": 2
+      },
+      "modifiers": [],
+      "name": "a",
+      "references": [],
+      "type": "Account"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 47,
+        "line": 2
+      },
+      "modifiers": [],
+      "name": "b",
+      "references": [],
+      "type": "Account"
+    }
+  ]
+}

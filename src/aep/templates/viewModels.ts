@@ -10,8 +10,8 @@ export type SelectorViewModel = {
 
 export type SelectorBindingViewModel = {
   applicationFactoryLabel: string;
-  bindingSObjectAlternateValue: string;
-  bindingSObjectValue: string;
+  apiName: string;
+  isCustom: boolean;
   implementationClassName: string;
 };
 
@@ -23,8 +23,8 @@ export type DomainViewModel = {
 
 export type DomainBindingViewModel = {
   applicationFactoryLabel: string;
-  bindingSObjectAlternateValue: string;
-  bindingSObjectValue: string;
+  apiName: string;
+  isCustom: boolean;
   implementationClassName: string;
 };
 
@@ -50,8 +50,8 @@ export type ServiceBindingViewModel = {
 
 export type UnitOfWorkBindingViewModel = {
   applicationFactoryLabel: string;
-  bindingSObjectAlternateValue: string;
-  bindingSObjectValue: string;
+  apiName: string;
+  isCustom: boolean;
   bindingSequenceValue: string;
 };
 
@@ -102,4 +102,34 @@ export type SelectorInclusionBindingViewModel = {
   label: string;
   fieldsetName: string;
   sobjectApiName: string;
+};
+
+export type ArtifactViewModels = {
+  selectorClass: SelectorViewModel;
+  selectorInterface: SelectorViewModel;
+  selectorUnitTest: Pick<SelectorViewModel, 'apiName' | 'implementationClassName'> & { unitTestClassName: string };
+  selectorBinding: SelectorBindingViewModel;
+  domainClass: DomainViewModel;
+  domainInterface: DomainViewModel;
+  domainUnitTest: Pick<DomainViewModel, 'apiName' | 'implementationClassName'> & { unitTestClassName: string };
+  domainTrigger: TriggerViewModel;
+  domainBinding: DomainBindingViewModel;
+  serviceFacade: ServiceFacadeViewModel;
+  serviceInterface: ServiceInterfaceViewModel;
+  serviceImpl: ServiceImplViewModel;
+  serviceException: ServiceExceptionViewModel;
+  serviceUnitTest: ServiceUnitTestViewModel;
+  serviceBinding: ServiceBindingViewModel;
+  unitOfWorkBinding: UnitOfWorkBindingViewModel;
+  selectorMethodClass: SelectorMethodViewModel;
+  selectorMethodUnitTest: SelectorMethodUnitTestViewModel;
+  criteriaClass: CriteriaClassViewModel;
+  criteriaUnitTest: DomainProcessTestViewModel;
+  actionClass: ActionClassViewModel;
+  actionUnitTest: DomainProcessTestViewModel;
+  domainProcessBinding: DomainProcessBindingViewModel;
+  selectorInclusionFieldSet: FieldSetViewModel;
+  selectorConfigFieldSetInclusionBinding: SelectorInclusionBindingViewModel;
+  apexClassMeta: ClassMetaViewModel;
+  triggerMeta: TriggerMetaViewModel;
 };

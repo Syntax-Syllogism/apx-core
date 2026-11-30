@@ -1,0 +1,39 @@
+{
+  "constructors": [],
+  "externalReferences": [],
+  "id": "ApxFxIterable",
+  "innerClasses": [],
+  "interfaces": ["System.Iterable"],
+  "key": "ApxFxIterable",
+  "methods": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 29,
+        "line": 2
+      },
+      "modifiers": ["public"],
+      "name": "iterator",
+      "parameters": [],
+      "references": [],
+      "returnType": "Iterator",
+      "type": null
+    }
+  ],
+  "name": "ApxFxIterable",
+  "namespace": null,
+  "parentClass": "",
+  "properties": [],
+  "tableDeclaration": {
+    "annotations": [],
+    "location": {
+      "column": 14,
+      "line": 1
+    },
+    "modifiers": ["public"],
+    "name": "ApxFxIterable",
+    "references": [],
+    "type": "ApxFxIterable"
+  },
+  "variables": []
+}

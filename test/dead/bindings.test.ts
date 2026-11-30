@@ -17,6 +17,8 @@ describe('scanBindings', () => {
     query.callsFake(async (soql: string) => {
       if (soql.includes('ServiceBinding'))
         return {
+          done: true,
+          totalSize: 1,
           records: [
             {
               DeveloperName: 'IAccountService',
@@ -26,9 +28,14 @@ describe('scanBindings', () => {
           ],
         };
       if (soql.includes('SelectorBinding'))
-        return { records: [{ DeveloperName: 'Accounts', To__c: 'AccountsSelector' }] };
-      if (soql.includes('DomainBinding')) return { records: [{ DeveloperName: 'Accounts', To__c: null }] };
-      return { records: [{ DeveloperName: 'Fish10Criteria', ClassToInject__c: 'CriteriaClass' }] };
+        return { done: true, totalSize: 1, records: [{ DeveloperName: 'Accounts', To__c: 'AccountsSelector' }] };
+      if (soql.includes('DomainBinding'))
+        return { done: true, totalSize: 1, records: [{ DeveloperName: 'Accounts', To__c: null }] };
+      return {
+        done: true,
+        totalSize: 1,
+        records: [{ DeveloperName: 'Fish10Criteria', ClassToInject__c: 'CriteriaClass' }],
+      };
     });
 
     const result = await scanBindings(connection(query));
@@ -50,7 +57,7 @@ describe('scanBindings', () => {
     const query = sinon.stub();
     query.callsFake(async (soql: string) => {
       if (soql.includes('ServiceBinding')) throw Object.assign(new Error('missing type'), { code: 'INVALID_TYPE' });
-      return { records: [] };
+      return { done: true, totalSize: 0, records: [] };
     });
 
     const result = await scanBindings(connection(query));

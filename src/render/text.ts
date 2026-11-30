@@ -11,6 +11,8 @@ export const deadText = {
   'info.bindingSourceRow': '%s  %s',
   'info.bindingSourceMissing': '%s  not present in org',
   'info.manifestWritten': 'Wrote a destructive manifest for %s classes to %s',
+  'info.deployCommand':
+    'sf project deploy start --target-org %s --manifest %s/package.xml --post-destructive-changes %s/destructiveChanges.xml',
   'info.nextStep': 'Review the manifest, then deploy it with:',
   'info.dryRunManifest': 'Would write a destructive manifest for %s classes to %s',
   'info.noResults': 'No dead classes found.',
@@ -22,6 +24,8 @@ export const deadText = {
     '%s classes were found in round 2 or later. These are only dead once the earlier rounds are\ndeployed. Deploy and re-run to confirm.',
   'warn.missingSymbolTable':
     '%s classes have no symbol table (never compiled); entry-point detection was skipped for\nthem and they were classified on naming convention alone.',
+  'warn.incompleteDependencies': 'Incomplete dependency data. Retained classes: %s.',
+  'warn.staleFiles': 'No manifest was written. Earlier manifest files still exist:\n%s',
   'warn.maxRounds': 'Cascade stopped at the %s-round safety limit. Results may be incomplete; please report\nthis.',
 };
 

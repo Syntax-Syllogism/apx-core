@@ -10,7 +10,11 @@ export type ApxErrorCode =
   | 'template-empty'
   | 'test-pairing-invariant'
   | 'sobject-not-found'
-  | 'describe-failed';
+  | 'describe-failed'
+  | 'invalid-identifier'
+  | 'path-outside-output'
+  | 'incomplete-query'
+  | 'invalid-xml-value';
 
 /**
  * Base error for everything apx-core throws on purpose.

@@ -16,6 +16,31 @@ import {
 } from '../../src/aep/naming/naming.js';
 
 describe('aep naming', () => {
+  it('strips namespace and suffix from generated metadata developer names', () => {
+    for (const suffix of ['__c', '__mdt', '__e']) {
+      const apiName = `pkg__Custom_Item${suffix}`;
+      const names = buildSObjectNames({ apiName, isCustom: true });
+      expect(names.apiName).to.equal(apiName);
+      expect(names.applicationFactoryLabel).to.equal('Custom_Item');
+      expect(names.selectorBindingMetadataFileName).to.equal(
+        'ApplicationFactory_SelectorBinding.Custom_Item.md-meta.xml'
+      );
+      expect(buildFieldInjectionNames({ sobjectApiName: apiName }).bindingDeveloperName).to.equal(
+        'SelectorInclusion_CustomItemFields'
+      );
+    }
+  });
+
+  it('rejects overlong types and invalid metadata developer names', () => {
+    for (const build of [
+      () => buildServiceNames({ basename: 'S'.repeat(30) }),
+      () => buildSObjectNames({ apiName: `${'O'.repeat(39)}__c`, isCustom: true }),
+      () => buildServiceNames({ basename: 'Double__Underscore' }),
+      () => buildFieldInjectionNames({ sobjectApiName: 'Account', fieldsetName: 'Trailing_' }),
+    ])
+      expect(build).to.throw().with.property('code', 'invalid-identifier');
+  });
+
   it('builds standard object names', () => {
     const names = buildSObjectNames({ apiName: 'Account', isCustom: false });
     expect(names.selectorImplementationClassName).to.equal('AccountsSelector');

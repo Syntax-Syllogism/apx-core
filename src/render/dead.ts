@@ -1,4 +1,5 @@
 import type { DeadCodeResult } from '../dead/types.js';
+import { membersFor } from '../dead/destructiveManifest.js';
 import { MAX_ROUNDS } from '../dead/classify.js';
 import { renderTable } from './table.js';
 import { deadText, formatText } from './text.js';
@@ -10,23 +11,49 @@ export type DeadReportOptions = {
   manifestDir?: string;
   dryRun?: boolean;
 };
-export const renderDeadCodeReport = (result: DeadCodeResult, options: DeadReportOptions = {}): string => {
-  const lines = [deadText['info.bindingSources']];
+export type DeadReportBlock = { kind: 'info' | 'warning' | 'table' | 'summary'; key?: string; text: string };
+
+type AddInfo = (key: keyof typeof deadText, ...values: Array<string | number>) => void;
+
+const appendManifestInfo = (result: DeadCodeResult, options: DeadReportOptions, info: AddInfo): void => {
+  if (result.staleFiles?.length) return;
+  const manifestDir = options.manifestDir ?? result.manifestDir;
+  const count = manifestDir ? membersFor(result, options.deadOnly ?? false).length : 0;
+  if (manifestDir && (Boolean(options.dryRun) || Boolean(result.wouldWrite)))
+    info('info.dryRunManifest', count, manifestDir);
+  else if (manifestDir && (Boolean(options.manifestDir) || Boolean(result.manifestFiles))) {
+    info('info.manifestWritten', count, manifestDir);
+    info('info.nextStep');
+    info('info.deployCommand', options.username ?? '<org>', manifestDir, manifestDir);
+  } else if (!result.dead.length && !result.testOnly.length) info('info.noResults');
+};
+
+export const renderDeadCodeReportBlocks = (
+  result: DeadCodeResult,
+  options: DeadReportOptions = {}
+): DeadReportBlock[] => {
+  const blocks: DeadReportBlock[] = [];
   const info = (key: keyof typeof deadText, ...values: Array<string | number>): void => {
-    lines.push(formatText(deadText[key], ...values));
+    blocks.push({ kind: key === 'info.summary' ? 'summary' : 'info', key, text: formatText(deadText[key], ...values) });
   };
   const warn = (key: keyof typeof deadText, ...values: Array<string | number>): void => {
-    lines.push(`Warning: ${formatText(deadText[key], ...values)}`);
+    blocks.push({ kind: 'warning', key, text: formatText(deadText[key], ...values) });
   };
   const table = (title: string, columns: string[], rows: Array<Record<string, string | number>>): void => {
-    if (rows.length) lines.push(title, renderTable(columns, rows), '');
+    if (rows.length) blocks.push({ kind: 'table', key: title, text: `${title}\n${renderTable(columns, rows)}\n` });
   };
+  info('info.bindingSources');
   for (const source of result.bindingSources) {
     if (source.available) info('info.bindingSourceRow', source.object, source.recordCount);
     else info('info.bindingSourceMissing', source.object);
   }
   if (result.bindingSources.every((source) => !source.available)) warn('warn.noBindingSources');
   warn('warn.stringReferences');
+  if (result.incompleteDependencyTargets?.length) {
+    const names = new Map(result.retained.map(({ id, name }) => [id, name]));
+    warn('warn.incompleteDependencies', result.incompleteDependencyTargets.map((id) => names.get(id) ?? id).join(', '));
+  }
+  if (result.staleFiles?.length) warn('warn.staleFiles', result.staleFiles.join('\n'));
   const cascaded = [...result.dead, ...result.testOnly, ...result.testOfDead, ...result.retained].filter(
     (finding) => finding.round > 1
   ).length;
@@ -96,19 +123,11 @@ export const renderDeadCodeReport = (result: DeadCodeResult, options: DeadReport
     result.retained.length,
     result.suppressed.length
   );
-  const findings = options.deadOnly ? result.dead : [...result.dead, ...result.testOnly, ...result.testOfDead];
-  const count = new Set(findings.map(({ id }) => id)).size;
-  const manifestDir = options.manifestDir ?? result.manifestDir;
-  if (manifestDir && (Boolean(options.dryRun) || Boolean(result.wouldWrite)))
-    info('info.dryRunManifest', count, manifestDir);
-  else if (manifestDir && (Boolean(options.manifestDir) || Boolean(result.manifestFiles))) {
-    info('info.manifestWritten', count, manifestDir);
-    info('info.nextStep');
-    lines.push(
-      `sf project deploy start --target-org ${
-        options.username ?? '<org>'
-      } --manifest ${manifestDir}/package.xml --post-destructive-changes ${manifestDir}/destructiveChanges.xml`
-    );
-  } else if (!result.dead.length && !result.testOnly.length) info('info.noResults');
-  return lines.join('\n');
+  appendManifestInfo(result, options, info);
+  return blocks;
 };
+
+export const renderDeadCodeReport = (result: DeadCodeResult, options: DeadReportOptions = {}): string =>
+  renderDeadCodeReportBlocks(result, options)
+    .map(({ kind, text }) => (kind === 'warning' ? `Warning: ${text}` : text))
+    .join('\n');

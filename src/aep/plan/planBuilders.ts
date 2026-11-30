@@ -21,15 +21,6 @@ const artifact = (id: PlannedArtifact['id'], relativePath: string, content: stri
   content,
 });
 
-const escapeXmlText = (value: string): string =>
-  value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-
-const bindingSObjectAlternateValue = (isCustom: boolean, apiName: string): string =>
-  isCustom ? `<value xsi:type="xsd:string">${apiName}</value>` : '<value xsi:nil="true"/>';
-
-const bindingSObjectValue = (isCustom: boolean, apiName: string): string =>
-  isCustom ? '<value xsi:nil="true"/>' : `<value xsi:type="xsd:string">${apiName}</value>`;
-
 export const buildSelectorPlan = (args: {
   names: SObjectNames;
   view: SObjectDescribeView;
@@ -71,7 +62,7 @@ export const buildSelectorPlan = (args: {
     artifact(
       'selectorUnitTest',
       `${paths.selectorTestDir()}/${classFilename(names.selectorUnitTestClassName)}`,
-      render('selectorUnitTest', flavor, selectorVm)
+      render('selectorUnitTest', flavor, { ...selectorVm, unitTestClassName: names.selectorUnitTestClassName })
     ),
     artifact(
       'apexClassMeta',
@@ -87,8 +78,8 @@ export const buildSelectorPlan = (args: {
         `${paths.selectorBindingDir()}/${names.selectorBindingMetadataFileName}`,
         render('selectorBinding', flavor, {
           applicationFactoryLabel: names.applicationFactoryLabel,
-          bindingSObjectAlternateValue: bindingSObjectAlternateValue(names.isCustom, names.apiName),
-          bindingSObjectValue: bindingSObjectValue(names.isCustom, names.apiName),
+          apiName: names.apiName,
+          isCustom: names.isCustom,
           implementationClassName: names.selectorImplementationClassName,
         })
       )
@@ -142,7 +133,7 @@ export const buildDomainPlan = (args: {
     artifact(
       'domainUnitTest',
       `${paths.domainTestDir()}/${classFilename(names.domainUnitTestClassName)}`,
-      render('domainUnitTest', flavor, domainVm)
+      render('domainUnitTest', flavor, { ...domainVm, unitTestClassName: names.domainUnitTestClassName })
     ),
     artifact(
       'apexClassMeta',
@@ -168,8 +159,8 @@ export const buildDomainPlan = (args: {
         `${paths.domainBindingDir()}/${names.domainBindingMetadataFileName}`,
         render('domainBinding', flavor, {
           applicationFactoryLabel: names.applicationFactoryLabel,
-          bindingSObjectAlternateValue: bindingSObjectAlternateValue(names.isCustom, names.apiName),
-          bindingSObjectValue: bindingSObjectValue(names.isCustom, names.apiName),
+          apiName: names.apiName,
+          isCustom: names.isCustom,
           implementationClassName: names.domainImplementationClassName,
         })
       )
@@ -284,8 +275,8 @@ export const buildUnitOfWorkPlan = (args: {
         `${args.paths.uowBindingDir()}/${args.names.unitOfWorkBindingMetadataFileName}`,
         render('unitOfWorkBinding', args.flavor, {
           applicationFactoryLabel: args.names.applicationFactoryLabel,
-          bindingSObjectAlternateValue: bindingSObjectAlternateValue(args.names.isCustom, args.names.apiName),
-          bindingSObjectValue: bindingSObjectValue(args.names.isCustom, args.names.apiName),
+          apiName: args.names.apiName,
+          isCustom: args.names.isCustom,
           bindingSequenceValue: args.bindingSequenceValue,
         })
       ),
@@ -384,7 +375,7 @@ export const buildCriteriaPlan = (args: {
           orderOfExecution,
           processContext: 'TriggerExecution',
           type: 'Criteria',
-          description: escapeXmlText(description),
+          description,
           executeAsynchronous: false,
           logicalInverse: false,
           preventRecursive: false,
@@ -444,7 +435,7 @@ export const buildActionPlan = (args: {
           orderOfExecution,
           processContext: 'TriggerExecution',
           type: 'Action',
-          description: escapeXmlText(description),
+          description,
           executeAsynchronous: false,
           logicalInverse: false,
           preventRecursive: false,
@@ -471,7 +462,7 @@ export const buildFieldInjectionPlan = (args: {
         render('selectorInclusionFieldSet', flavor, {
           fieldsetName: names.fieldsetName,
           label,
-          description: escapeXmlText(description),
+          description,
           fieldNames,
         })
       ),

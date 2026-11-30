@@ -1,0 +1,42 @@
+[
+  {
+    "id": "domainClass",
+    "relativePath": "main/classes/domains/Accounts.cls",
+    "content": "public inherited sharing class Accounts extends fflib_SObjectDomain implements IAccounts {\n  public static IAccounts newInstance(List<Account> records) {\n    return (IAccounts) Application.Domain.newInstance(records);\n  }\n\n  public static IAccounts newInstance(Set<Id> recordIds) {\n    return (IAccounts) Application.Domain.newInstance(recordIds);\n  }\n\n  public Accounts(List<Account> records) {\n    super(records);\n  }\n\n  public class Constructor implements fflib_SObjectDomain.IConstructable {\n    public fflib_SObjectDomain construct(List<SObject> sObjectList) {\n      return new Accounts(sObjectList);\n    }\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/domains/Accounts.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainInterface",
+    "relativePath": "main/classes/domains/IAccounts.cls",
+    "content": "public interface IAccounts extends fflib_ISObjectDomain {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/domains/IAccounts.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainUnitTest",
+    "relativePath": "test/classes/domains/AccountsTest.cls",
+    "content": "@IsTest\nprivate class AccountsTest {\n  @IsTest\n  private static void testNewInstanceMethod() {\n    Id recordId = fflib_IDGenerator.generate(Account.SObjectType);\n    Account record = new Account(Id = recordId);\n\n    Test.startTest();\n    Accounts.newInstance(new List<Account>{ record });\n    Accounts.newInstance(new Set<Id>{ recordId });\n    Test.stopTest();\n  }\n}"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/domains/AccountsTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainTrigger",
+    "relativePath": "main/schema/triggers/Accounts.trigger",
+    "content": "trigger Accounts on Account (after delete, after insert, after update, before delete, before insert, before update) {\n  fflib_SObjectDomain.triggerHandler(Accounts.class);\n}"
+  },
+  {
+    "id": "triggerMeta",
+    "relativePath": "main/schema/triggers/Accounts.trigger-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexTrigger xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexTrigger>"
+  }
+]

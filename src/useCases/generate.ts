@@ -67,10 +67,17 @@ const writeUseCase = <S extends z.ZodType>(
       if (requiresOrg === 'required') requireConnection(conn, descriptor);
       const validation = optionsSchema.safeParse(options);
       if (!validation.success) {
-        const selection = validation.error.issues.find(
-          (issue) => issue.code === 'custom' && issue.params?.apxCode === 'nothing-selected'
-        );
-        if (selection) throw new ApxError('nothing-selected', selection.message);
+        for (const issue of validation.error.issues) {
+          if (issue.code !== 'custom') continue;
+          if (issue.params?.apxCode === 'nothing-selected') throw new ApxError('nothing-selected', issue.message);
+          if (issue.params?.apxCode === 'invalid-identifier') {
+            const kind = String(issue.path[0]);
+            throw new ApxError('invalid-identifier', issue.message, {
+              kind,
+              value: (options as Record<string, unknown>)[kind],
+            });
+          }
+        }
         throw validation.error;
       }
       const parsed = validation.data;

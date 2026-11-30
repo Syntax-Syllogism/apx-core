@@ -1,6 +1,8 @@
 import { Eta } from 'eta';
 import { ApxError } from '../../errors.js';
+import { escapeXml } from '../../xml.js';
 import type { ArtifactId, Flavor } from '../model/types.js';
+import type { ArtifactViewModels } from './viewModels.js';
 import { apexClassMeta } from './apex/apexClassMeta.js';
 import { actionClass } from './apex/actionClass.js';
 import { actionUnitTest } from './apex/actionUnitTest.js';
@@ -34,7 +36,11 @@ import { serviceUnitTest } from './apex/serviceUnitTest.js';
 import { triggerMeta } from './apex/triggerMeta.js';
 import { unitOfWorkBinding } from './apex/unitOfWorkBinding.js';
 
-const eta = new Eta({ autoEscape: false, autoTrim: false });
+const apex = new Eta({ autoEscape: false, autoTrim: false });
+const xml = new Eta({
+  autoTrim: false,
+  escapeFunction: (value): string => escapeXml(String(value)),
+});
 
 const withFlavor = (artifactId: ArtifactId, flavor: Flavor): string => `${artifactId}:${flavor}`;
 
@@ -96,8 +102,14 @@ export const getTemplateSource = (artifactId: ArtifactId, flavor: Flavor): strin
   return template;
 };
 
-export const render = (artifactId: ArtifactId, flavor: Flavor, viewModel: object): string => {
-  const rendered = eta.renderString(getTemplateSource(artifactId, flavor), viewModel);
+export const render = <Id extends ArtifactId>(
+  artifactId: Id,
+  flavor: Flavor,
+  viewModel: ArtifactViewModels[Id]
+): string => {
+  const template = getTemplateSource(artifactId, flavor);
+  const renderer = template.startsWith('<?xml ') ? xml : apex;
+  const rendered = renderer.renderString(template, viewModel);
   if (typeof rendered !== 'string')
     throw new ApxError('template-empty', `Template ${artifactId}/${flavor} returned no content.`, {
       artifactId,

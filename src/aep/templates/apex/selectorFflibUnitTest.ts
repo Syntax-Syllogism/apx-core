@@ -1,5 +1,5 @@
 export const selectorFflibUnitTest = `@IsTest
-private class <%= it.implementationClassName %>Test {
+private class <%= it.unitTestClassName %> {
   @IsTest
   private static void testKnownSelectorMethods() {
     Test.startTest();

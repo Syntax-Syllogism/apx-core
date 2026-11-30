@@ -66,13 +66,14 @@ generation defaults its selection flags to false and requires at least one of
 `selector`, `domain` or `unitOfWork`. Dead analysis requires `classes: true`;
 `deadOnly` is accepted without `destructiveManifest` but has no effect unless
 a manifest is requested. `fields` and `ignore` are lists of trimmed, nonempty
-strings. Other string options do not generally validate
-Apex identifiers or API-version format.
+strings. Generation schemas validate identifiers used in paths. API version and
+binding sequence use numeric strings.
 
 Invalid input throws `ZodError`. Empty aggregate selection throws `ZodError`
 when parsing the schema directly, but `generate.plan` converts that issue to
 `nothing-selected` before any describe query. Required-org enforcement precedes
-option validation. See the [error contract](../README.md#errors).
+option validation. Generation plans surface identifier issues as
+`invalid-identifier`. See the [error contract](../README.md#errors).
 
 ## Context and presentation
 
@@ -84,7 +85,8 @@ queries or roll back completed writes. The topic docs describe each workflow's
 progress phases and cancellation results.
 
 Renderers return values for callers to present: generation renderers return
-`string[]`, `renderDeadCodeReport` returns a string, and `describeError` returns
+`string[]`, `renderDeadCodeReport` returns a string,
+`renderDeadCodeReportBlocks` returns typed report blocks, and `describeError` returns
 `{ title, detail? }`. They do not print or add ANSI styling. Pass a stable registry
 ID as the generation result renderer's `commandId` for command-specific summaries
 and binding reminders.

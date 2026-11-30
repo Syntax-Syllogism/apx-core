@@ -41,7 +41,12 @@ export {
   type GenerationOutcome,
 } from './useCases/generation.js';
 export { renderGenerationPlan, renderGenerationResult } from './render/generation.js';
-export { renderDeadCodeReport, type DeadReportOptions } from './render/dead.js';
+export {
+  renderDeadCodeReport,
+  renderDeadCodeReportBlocks,
+  type DeadReportBlock,
+  type DeadReportOptions,
+} from './render/dead.js';
 export { describeError } from './render/errors.js';
 
 // AEP: model
@@ -117,6 +122,7 @@ export type {
   ComponentRef,
   SymbolAnnotation,
   SymbolMethod,
+  SymbolProperty,
   SymbolTable,
   CandidateClass,
   DeadClassFinding,

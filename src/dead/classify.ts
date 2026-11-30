@@ -9,6 +9,7 @@ type ClassificationInput = {
   outbound: Map<string, ComponentRef[]>;
   boundClasses: Map<string, string>;
   ignorePatterns: string[];
+  incompleteDependencyTargets?: string[];
 };
 
 type Analysis = CandidateClass & {
@@ -89,9 +90,8 @@ const sortFindings = (findings: DeadClassFinding[]): DeadClassFinding[] =>
   findings.sort((left, right) => left.name.localeCompare(right.name));
 
 type ClassificationState = {
-  analyses: Analysis[];
   byId: Map<string, Analysis>;
-  candidateIds: Set<string>;
+  pairableTests: Set<string>;
   testById: Map<string, boolean>;
   activeIds: string[];
   activeSet: Set<string>;
@@ -115,13 +115,24 @@ const liveInbound = (state: ClassificationState, id: string, planned = new Set<s
 const testBlockers = (state: ClassificationState, testId: string, planned: Set<string>): ComponentRef[] =>
   uniqueRefs(
     (state.outbound.get(testId) ?? []).filter(
-      (ref) =>
-        state.candidateIds.has(ref.id) &&
-        !state.testById.get(ref.id) &&
-        !state.removal.has(ref.id) &&
-        !planned.has(ref.id)
+      (ref) => !state.testById.get(ref.id) && !state.removal.has(ref.id) && !planned.has(ref.id)
     )
   );
+
+const canRemoveWithTests = (
+  state: ClassificationState,
+  planned: Set<string>,
+  subjects: string[],
+  tests: ComponentRef[]
+): boolean => {
+  const group = new Set([...planned, ...subjects, ...tests.map(({ id }) => id)]);
+  return tests.every(
+    ({ id }) =>
+      state.pairableTests.has(id) &&
+      liveInbound(state, id, group).length === 0 &&
+      testBlockers(state, id, group).length === 0
+  );
+};
 
 const findZeroInbound = (state: ClassificationState, planned: Set<string>): RoundPlan['dead'] => {
   const findings: RoundPlan['dead'] = [];
@@ -149,7 +160,7 @@ const findTestOnly = (
 
   for (const { analysis, refs } of candidates) {
     const tests = uniqueRefs(refs);
-    if (!tests.every((test) => testBlockers(state, test.id, new Set([...planned, analysis.id])).length === 0)) continue;
+    if (!canRemoveWithTests(state, planned, [analysis.id], tests)) continue;
     testOnly.push({ analysis, tests });
     planned.add(analysis.id);
   }
@@ -177,7 +188,7 @@ const findOrphanCycles = (
     );
     if (externalRefs.some((ref) => !state.testById.get(ref.id))) continue;
     const tests = externalRefs.filter((ref) => state.testById.get(ref.id));
-    if (tests.some((test) => testBlockers(state, test.id, new Set([...planned, ...componentSet])).length > 0)) continue;
+    if (!canRemoveWithTests(state, planned, component, tests)) continue;
     for (const id of component) {
       dead.push({ analysis: state.byId.get(id)!, refs: externalRefs, reason: 'orphaned dependency cycle' });
       planned.add(id);
@@ -261,6 +272,7 @@ export const classifyClasses = ({
   outbound,
   boundClasses,
   ignorePatterns,
+  incompleteDependencyTargets = [],
 }: ClassificationInput): DeadCodeResult => {
   const considered = candidates.filter((candidate) => !matchesIgnore(candidate.name, ignorePatterns));
   const analyses: Analysis[] = considered.map((candidate) => ({
@@ -270,7 +282,6 @@ export const classifyClasses = ({
     diShape: describeDiShape(candidate.symbolTable),
   }));
   const byId = new Map(analyses.map((analysis) => [analysis.id, analysis]));
-  const candidateIds = new Set(analyses.map((analysis) => analysis.id));
   const testById = new Map(analyses.map((analysis) => [analysis.id, analysis.isTest]));
   const removal = new Set<string>();
   const dead: DeadClassFinding[] = [];
@@ -280,10 +291,25 @@ export const classifyClasses = ({
   const suppressed: DeadClassFinding[] = [];
 
   const suppressedIds = new Set<string>();
+  const pairableTests = new Set<string>();
+  const incompleteIds = new Set(incompleteDependencyTargets);
   for (const analysis of analyses) {
+    if (incompleteIds.has(analysis.id)) {
+      suppressedIds.add(analysis.id);
+      retained.push({
+        id: analysis.id,
+        name: analysis.name,
+        bucket: 'retained',
+        round: 0,
+        reason: 'incomplete dependency query',
+        referrers: [],
+      });
+      continue;
+    }
     const binding = boundClasses.get(analysis.name.trim().toLowerCase());
     const reason = binding ? `bound: ${binding}` : analysis.entryPoint ?? (analysis.isTest ? 'test class' : null);
     if (!reason) continue;
+    if (reason === 'test class') pairableTests.add(analysis.id);
     suppressedIds.add(analysis.id);
     suppressed.push({
       id: analysis.id,
@@ -297,9 +323,8 @@ export const classifyClasses = ({
 
   const activeIds = analyses.filter(({ id }) => !suppressedIds.has(id)).map(({ id }) => id);
   const state: ClassificationState = {
-    analyses,
     byId,
-    candidateIds,
+    pairableTests,
     testById,
     activeIds,
     activeSet: new Set(activeIds),
@@ -323,13 +348,15 @@ export const classifyClasses = ({
     const analysis = byId.get(id)!;
     const refs = liveInbound(state, id);
     if (!refs.length || !refs.every((ref) => testById.get(ref.id) === true)) continue;
-    const blockers = uniqueRefs(refs.flatMap((test) => testBlockers(state, test.id, new Set([id]))));
+    const blockers = uniqueRefs(
+      refs.flatMap((test) => [...testBlockers(state, test.id, new Set([id])), ...liveInbound(state, test.id)])
+    );
     retained.push({
       id: analysis.id,
       name: analysis.name,
       bucket: 'retained',
       round: 0,
-      reason: 'test also covers surviving code',
+      reason: 'a referring test must remain',
       referrers: refs,
       blockedBy: blockers,
     });
@@ -348,7 +375,11 @@ export const classifyClasses = ({
         .map((finding) => ({ ...finding, wouldBeDead: liveInbound(state, finding.id).length === 0 }))
     ),
     bindingSources: [],
+    ...(incompleteIds.size && { incompleteDependencyTargets: [...incompleteIds] }),
     withoutSymbolTable: considered.filter(({ symbolTable }) => symbolTable === null).length,
   };
+  for (const finding of [...dead, ...testOnly, ...testOfDead]) {
+    finding.inboundReferrers = uniqueRefs((inbound.get(finding.id) ?? []).filter((ref) => ref.id !== finding.id));
+  }
   return result;
 };

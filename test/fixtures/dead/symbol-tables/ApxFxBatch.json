@@ -1,0 +1,129 @@
+{
+  "constructors": [],
+  "externalReferences": [],
+  "id": "ApxFxBatch",
+  "innerClasses": [],
+  "interfaces": ["Database.Batchable"],
+  "key": "ApxFxBatch",
+  "methods": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 34,
+        "line": 2
+      },
+      "modifiers": ["public"],
+      "name": "start",
+      "parameters": [
+        {
+          "name": "bc",
+          "type": "BatchableContext"
+        }
+      ],
+      "references": [],
+      "returnType": "Database.QueryLocator",
+      "type": null
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 17,
+        "line": 3
+      },
+      "modifiers": ["public"],
+      "name": "execute",
+      "parameters": [
+        {
+          "name": "bc",
+          "type": "BatchableContext"
+        },
+        {
+          "name": "scope",
+          "type": "List"
+        }
+      ],
+      "references": [],
+      "returnType": "void",
+      "type": null
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 17,
+        "line": 4
+      },
+      "modifiers": ["public"],
+      "name": "finish",
+      "parameters": [
+        {
+          "name": "bc",
+          "type": "BatchableContext"
+        }
+      ],
+      "references": [],
+      "returnType": "void",
+      "type": null
+    }
+  ],
+  "name": "ApxFxBatch",
+  "namespace": null,
+  "parentClass": "",
+  "properties": [],
+  "tableDeclaration": {
+    "annotations": [],
+    "location": {
+      "column": 14,
+      "line": 1
+    },
+    "modifiers": ["public"],
+    "name": "ApxFxBatch",
+    "references": [],
+    "type": "ApxFxBatch"
+  },
+  "variables": [
+    {
+      "annotations": [],
+      "location": {
+        "column": 66,
+        "line": 2
+      },
+      "modifiers": [],
+      "name": "bc",
+      "references": [],
+      "type": "Database.BatchableContext"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 51,
+        "line": 3
+      },
+      "modifiers": [],
+      "name": "bc",
+      "references": [],
+      "type": "Database.BatchableContext"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 69,
+        "line": 3
+      },
+      "modifiers": [],
+      "name": "scope",
+      "references": [],
+      "type": "List<SObject>"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 50,
+        "line": 4
+      },
+      "modifiers": [],
+      "name": "bc",
+      "references": [],
+      "type": "Database.BatchableContext"
+    }
+  ]
+}

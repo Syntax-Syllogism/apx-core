@@ -1,10 +1,14 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
-import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect } from 'chai';
 import { isApxError } from '../../src/errors.js';
 import { GenerationEngine } from '../../src/aep/engine/engine.js';
+import { planGeneration, applyGeneration } from '../../src/useCases/generation.js';
+import { buildServicePlan } from '../../src/aep/plan/planBuilders.js';
+import { buildServiceNames } from '../../src/aep/naming/naming.js';
+import { PathResolver } from '../../src/aep/paths/paths.js';
 import type { GenerationPlan } from '../../src/aep/model/types.js';
 
 const exists = async (pathValue: string): Promise<boolean> => {
@@ -17,6 +21,88 @@ const exists = async (pathValue: string): Promise<boolean> => {
 };
 
 describe('aep generation engine', () => {
+  const rejectsPath = async (operation: Promise<unknown>): Promise<void> => {
+    try {
+      await operation;
+      expect.fail('Expected the output path to be rejected');
+    } catch (error) {
+      if (!isApxError(error)) throw error;
+      expect(error.code).to.equal('path-outside-output');
+    }
+  };
+
+  it('rejects traversal, absolute paths and an escaping layout in preview and apply', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'apx-engine-'));
+    try {
+      const baseDir = join(root, 'output');
+      const layoutPlan = buildServicePlan({
+        names: buildServiceNames({ basename: 'Billing' }),
+        flavor: 'fflib',
+        apiVersion: '62.0',
+        paths: new PathResolver({ mainClasses: '../escape', mainSchema: 'schema', testClasses: 'test' }),
+        includeBinding: false,
+      });
+      const plans = [
+        { artifacts: [{ id: 'serviceInterface' as const, relativePath: '../x.cls', content: 'x' }] },
+        { artifacts: [{ id: 'serviceInterface' as const, relativePath: join(root, 'absolute.cls'), content: 'x' }] },
+        layoutPlan,
+      ];
+      await Promise.all(
+        plans.map(async (plan) => {
+          await rejectsPath(planGeneration(plan, baseDir, 'generateService'));
+          await rejectsPath(
+            applyGeneration({
+              baseDir,
+              commandId: 'generateService',
+              files: plan.artifacts.map(({ id, relativePath, content }) => ({
+                artifactId: id,
+                relativePath,
+                content,
+                absolutePath: join(baseDir, 'ignored.cls'),
+                status: 'new',
+              })),
+            })
+          );
+        })
+      );
+      expect(await exists(baseDir)).to.equal(false);
+      expect(await exists(join(root, 'escape'))).to.equal(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a symlink introduced between preview and apply', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'apx-engine-'));
+    try {
+      const baseDir = join(root, 'output');
+      const plan = { artifacts: [{ id: 'serviceInterface' as const, relativePath: 'link/A.cls', content: 'x' }] };
+      const preview = await planGeneration(plan, baseDir, 'generateService');
+      await mkdir(baseDir);
+      await symlink(root, join(baseDir, 'link'), 'junction');
+      await rejectsPath(applyGeneration(preview));
+      await rejectsPath(planGeneration(plan, baseDir, 'generateService'));
+      expect(await exists(join(root, 'A.cls'))).to.equal(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('allows a symbolic link whose target is inside the output folder', async () => {
+    const baseDir = mkdtempSync(join(tmpdir(), 'apx-engine-'));
+    try {
+      const target = join(baseDir, 'real');
+      const plan = { artifacts: [{ id: 'serviceInterface' as const, relativePath: 'link/A.cls', content: 'x' }] };
+      await mkdir(target);
+      await symlink(target, join(baseDir, 'link'), 'junction');
+      const preview = await planGeneration(plan, baseDir, 'generateService');
+      await applyGeneration(preview);
+      expect(readFileSync(join(target, 'A.cls'), 'utf8')).to.equal('x');
+    } finally {
+      await rm(baseDir, { recursive: true, force: true });
+    }
+  });
+
   it('wraps filesystem failures with path and cause', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'apx-engine-'));
     const blocker = join(dir, 'blocker');

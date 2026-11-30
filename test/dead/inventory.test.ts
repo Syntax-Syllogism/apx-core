@@ -10,7 +10,7 @@ const connection = (query: sinon.SinonStub): DeadConnection => ({
 
 describe('fetchClassInventory', () => {
   it('returns no candidates without querying symbol tables for an empty org', async () => {
-    const query = sinon.stub().resolves({ records: [] });
+    const query = sinon.stub().resolves({ done: true, totalSize: 0, records: [] });
     expect(await fetchClassInventory(connection(query))).to.deep.equal([]);
     expect(query.calledOnce).to.equal(true);
     expect(query.firstCall.args[0]).to.include("NamespacePrefix = null AND Status = 'Active'");
@@ -27,14 +27,16 @@ describe('fetchClassInventory', () => {
       innerClasses: [],
     };
     const query = sinon.stub();
-    query.onCall(0).resolves({ records: rows });
+    query.onCall(0).resolves({ done: true, totalSize: rows.length, records: rows });
     query.onCall(1).resolves({
+      done: true,
+      totalSize: 2,
       records: [
         { Id: rows[0].Id, SymbolTable: table },
         { Id: rows[1].Id, SymbolTable: null },
       ],
     });
-    query.onCall(2).resolves({ records: [{ Id: rows[200].Id, SymbolTable: table }] });
+    query.onCall(2).resolves({ done: true, totalSize: 1, records: [{ Id: rows[200].Id, SymbolTable: table }] });
     const inventory = await fetchClassInventory(connection(query));
     expect(query.callCount).to.equal(3);
     expect(query.secondCall.args[0]).to.include("'id\\'0'");

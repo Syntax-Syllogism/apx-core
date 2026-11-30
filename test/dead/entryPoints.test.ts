@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect } from 'chai';
 import { describeDiShape, detectEntryPoint, isTestClass } from '../../src/dead/entryPoints.js';
 import type { SymbolTable } from '../../src/dead/types.js';
@@ -12,6 +13,41 @@ const symbol = (overrides: Partial<SymbolTable> = {}): SymbolTable => ({
 });
 
 describe('entry-point heuristics', () => {
+  const captured = (name: string): SymbolTable =>
+    JSON.parse(readFileSync(`test/fixtures/dead/symbol-tables/ApxFx${name}.json`, 'utf8')) as SymbolTable;
+
+  for (const [name, reason] of [
+    ['Batch', 'implements Database.Batchable'],
+    ['Comparator', 'implements System.Comparator'],
+    ['Iterable', 'implements System.Iterable'],
+    ['QueueableSchedulable', 'implements System.Queueable'],
+    ['InvocableDto', '@InvocableVariable property name'],
+  ]) {
+    it(`recognizes the captured ${name} symbol table`, () => {
+      expect(detectEntryPoint(captured(name))).to.equal(reason);
+    });
+  }
+
+  it('detects inner-class member annotations and normalizes generic interface names', () => {
+    const dto = captured('InvocableDto');
+    expect(detectEntryPoint({ ...dto, properties: [] })).to.equal('@InvocableVariable property innerValue');
+    expect(detectEntryPoint(symbol({ interfaces: ['database.batchable<System.List<SObject>>'] }))).to.equal(
+      'implements database.batchable<System.List<SObject>>'
+    );
+  });
+
+  for (const iface of ['X.Queueable', 'X.Iterable<Account>', 'Database.Queueable', 'X.System.Queueable']) {
+    it(`does not recognize ${iface} as a platform entry point`, () => {
+      expect(detectEntryPoint(symbol({ interfaces: [iface] }))).to.equal(null);
+    });
+  }
+
+  it('recognizes qualified and unqualified platform iterator names', () => {
+    for (const iface of ['System.Iterator<Account>', 'Iterator<Account>']) {
+      expect(detectEntryPoint(symbol({ interfaces: [iface] }))).to.equal(`implements ${iface}`);
+    }
+  });
+
   it('recognizes annotations, interfaces, modifiers, and inner classes', () => {
     expect(
       detectEntryPoint(

@@ -25,6 +25,54 @@ import {
 const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
 
 describe('aep plan builders', () => {
+  it('escapes field-injection XML values exactly once', () => {
+    const text = '& < > " \'';
+    const escaped = '&amp; &lt; &gt; &quot; &apos;';
+    const names = buildFieldInjectionNames({ sobjectApiName: 'Account' });
+    const { artifacts } = buildFieldInjectionPlan({
+      names,
+      flavor: 'at4dx',
+      paths: new PathResolver(),
+      fieldNames: [text],
+      label: text,
+      description: text,
+    });
+    expect(artifacts[0].content).to.include(`<field>${escaped}</field>`);
+    expect(artifacts[0].content).to.include(`<description>${escaped}</description>`);
+    for (const { content } of artifacts) expect(content).to.include(`<label>${escaped}</label>`);
+    expect(() =>
+      buildFieldInjectionPlan({
+        names,
+        flavor: 'at4dx',
+        paths: new PathResolver(),
+        fieldNames: ['Name'],
+        label: 'Control' + String.fromCharCode(0),
+        description: '',
+      })
+    )
+      .to.throw()
+      .with.property('code', 'invalid-xml-value');
+  });
+
+  it('renders the unit test names supplied by the naming result', () => {
+    const view = toDescribeView({ name: 'Account', custom: false, fields: [] });
+    const names = {
+      ...buildSObjectNames({ apiName: 'Account', isCustom: false }),
+      domainUnitTestClassName: 'DifferentTest',
+    };
+    const plan = buildDomainPlan({
+      names,
+      view,
+      flavor: 'at4dx',
+      apiVersion: '62.0',
+      paths: new PathResolver(),
+      includeBinding: false,
+    });
+    const unitTest = plan.artifacts.find(({ id }) => id === 'domainUnitTest');
+    expect(unitTest?.relativePath).to.match(/DifferentTest\.cls$/);
+    expect(unitTest?.content).to.include('private class DifferentTest');
+  });
+
   it('builds fflib selector content that matches golden', () => {
     const describe = readJson<{
       name: string;

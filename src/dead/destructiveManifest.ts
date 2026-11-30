@@ -1,6 +1,7 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ApxError } from '../errors.js';
+import { escapeXml } from '../xml.js';
 import type { DeadClassFinding, DeadCodeResult } from './types.js';
 
 export type ManifestOptions = {
@@ -14,32 +15,23 @@ export type ManifestResult = {
   manifestDir?: string;
   manifestFiles?: string[];
   wouldWrite?: string[];
+  staleFiles?: string[];
 };
 
-const escapeXml = (value: string): string =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;');
-
-const membersFor = (result: DeadCodeResult, deadOnly: boolean): DeadClassFinding[] => {
+export const membersFor = (result: DeadCodeResult, deadOnly: boolean): DeadClassFinding[] => {
   const findings = deadOnly ? result.dead : [...result.dead, ...result.testOnly, ...result.testOfDead];
   const byId = new Map(findings.map((finding) => [finding.id, finding]));
-  if (!deadOnly) {
-    for (const finding of result.testOnly) {
-      for (const test of finding.referrers) {
-        if (!byId.has(test.id))
-          throw new ApxError('test-pairing-invariant', `Test pairing invariant failed for ${finding.name}.`, {
-            name: finding.name,
-          });
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const [id, finding] of byId) {
+      if ((finding.inboundReferrers ?? finding.referrers).some((ref) => !byId.has(ref.id))) {
+        byId.delete(id);
+        changed = true;
       }
     }
-  }
-  return [...new Map(findings.map((finding) => [finding.id, finding])).values()].sort((left, right) =>
-    left.name.localeCompare(right.name)
-  );
+  } while (changed);
+  return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
 };
 
 export const renderDestructiveChanges = (
@@ -74,6 +66,16 @@ export const writeDestructiveManifest = async (
 export type RenderedDeadManifest = { destructiveChangesXml: string; packageXml: string; members: string[] };
 
 export const renderManifest = (result: DeadCodeResult, apiVersion: string, deadOnly: boolean): RenderedDeadManifest => {
+  if (!deadOnly) {
+    const ids = new Set([...result.dead, ...result.testOnly, ...result.testOfDead].map(({ id }) => id));
+    for (const finding of result.testOnly) {
+      if (finding.referrers.some(({ id }) => !ids.has(id))) {
+        throw new ApxError('test-pairing-invariant', `Test pairing invariant failed for ${finding.name}.`, {
+          name: finding.name,
+        });
+      }
+    }
+  }
   const members = membersFor(result, deadOnly).map(({ name }) => name);
   return {
     members,
@@ -87,10 +89,24 @@ export const writeRenderedManifest = async (
   outputBase: string,
   dryRun: boolean
 ): Promise<ManifestResult> => {
-  if (!manifest?.members.length) return {};
-
+  if (!manifest) return {};
   const dir = path.join(outputBase, 'dead-code');
   const files = [path.join(dir, 'destructiveChanges.xml'), path.join(dir, 'package.xml')];
+  if (!manifest.members.length) {
+    const existing = await Promise.all(
+      files.map(async (file) => {
+        try {
+          await lstat(file);
+          return [file];
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          return [];
+        }
+      })
+    );
+    const staleFiles = existing.flat();
+    return staleFiles.length ? { staleFiles } : {};
+  }
   if (dryRun) return { manifestDir: dir, wouldWrite: files };
 
   let absolutePath = files[0];

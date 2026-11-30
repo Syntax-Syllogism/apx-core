@@ -1,3 +1,4 @@
+import { ApxError } from '../errors.js';
 import type { BindingSourceReport, DeadConnection } from './types.js';
 
 export const BINDING_SOURCES = [
@@ -28,6 +29,13 @@ export const scanBindings = async (conn: DeadConnection): Promise<BindingScan> =
       const fields = ['DeveloperName', ...source.fields].join(', ');
       try {
         const result = await conn.query<BindingRecord>(`SELECT ${fields} FROM ${source.object}`);
+        if (!result.done || result.totalSize !== result.records.length) {
+          throw new ApxError('incomplete-query', `Binding query for ${source.object} returned incomplete data.`, {
+            object: source.object,
+            totalSize: result.totalSize,
+            recordCount: result.records.length,
+          });
+        }
         const bound = new Map<string, string>();
         for (const record of result.records) {
           const label = `${source.object.replace(/__mdt$/, '')}.${record.DeveloperName ?? '(unnamed)'}`;

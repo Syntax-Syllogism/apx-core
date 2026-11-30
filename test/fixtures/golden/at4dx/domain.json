@@ -1,0 +1,47 @@
+[
+  {
+    "id": "domainClass",
+    "relativePath": "main/classes/domains/AX_Properties.cls",
+    "content": "public inherited sharing class AX_Properties extends ApplicationSObjectDomain implements AX_IProperties {\n  public static AX_IProperties newInstance(List<pkg__Property__c> records) {\n    return (AX_IProperties) Application.Domain.newInstance(records);\n  }\n\n  public static AX_IProperties newInstance(Set<Id> recordIds) {\n    return (AX_IProperties) Application.Domain.newInstance(recordIds);\n  }\n\n  public AX_Properties() {\n    super(new List<pkg__Property__c>());\n  }\n\n  public AX_Properties(List<pkg__Property__c> records) {\n    super(records);\n  }\n\n  public class Constructor implements fflib_SObjectDomain.IConstructable {\n    public fflib_SObjectDomain construct(List<SObject> sObjectList) {\n      return new AX_Properties(sObjectList);\n    }\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/domains/AX_Properties.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainInterface",
+    "relativePath": "main/classes/domains/AX_IProperties.cls",
+    "content": "public interface AX_IProperties extends IApplicationSObjectDomain {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/domains/AX_IProperties.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainUnitTest",
+    "relativePath": "test/classes/domains/AX_PropertiesTest.cls",
+    "content": "@IsTest\nprivate class AX_PropertiesTest {\n  @IsTest\n  private static void testNewInstanceMethod() {\n    Id recordId = fflib_IDGenerator.generate(pkg__Property__c.SObjectType);\n    pkg__Property__c record = new pkg__Property__c(Id = recordId);\n\n    Test.startTest();\n    AX_Properties.newInstance(new List<pkg__Property__c>{ record });\n    AX_Properties.newInstance(new Set<Id>{ recordId });\n    Test.stopTest();\n  }\n}"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/domains/AX_PropertiesTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainTrigger",
+    "relativePath": "main/schema/triggers/AX_Properties.trigger",
+    "content": "trigger AX_Properties on pkg__Property__c (after delete, after insert, after update, before delete, before insert, before update) {\n  fflib_SObjectDomain.triggerHandler(AX_Properties.class);\n}"
+  },
+  {
+    "id": "triggerMeta",
+    "relativePath": "main/schema/triggers/AX_Properties.trigger-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexTrigger xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexTrigger>"
+  },
+  {
+    "id": "domainBinding",
+    "relativePath": "main/schema/custommetadata/applicationFactoryBindings/domainBindings/ApplicationFactory_DomainBinding.Property.md-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomMetadata xmlns=\"http://soap.sforce.com/2006/04/metadata\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n    <label>Property</label>\n    <protected>false</protected>\n    <values>\n        <field>BindingSObjectAlternate__c</field>\n        <value xsi:type=\"xsd:string\">pkg__Property__c</value>\n    </values>\n    <values>\n        <field>BindingSObject__c</field>\n        <value xsi:nil=\"true\"/>\n    </values>\n    <values>\n        <field>To__c</field>\n        <value xsi:type=\"xsd:string\">AX_Properties</value>\n    </values>\n</CustomMetadata>\n"
+  }
+]

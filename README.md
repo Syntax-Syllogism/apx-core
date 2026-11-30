@@ -18,7 +18,7 @@ and dead-code inventory, dependency analysis, classification and manifests.
 npm install @syntax-syllogism/apx-core
 ```
 
-Requires Node.js 22 or later.
+Requires Node.js 22 or later. Consumers supplying a Salesforce connection need `@salesforce/core` 9.
 
 ## API
 
@@ -30,7 +30,7 @@ Requires Node.js 22 or later.
 | `uiHints`, `file`, `text`, `boolean`, `enumValue`                                                                                                                                                                                                                                                                                     | Read or attach zod UI metadata; folder and multi-string hints support output folders and string lists.                                                                                                    |
 | `checkCancelled`, `startProgress`, `endProgress`, `requireConnection`                                                                                                                                                                                                                                                                 | Optional progress/cancellation and required-org enforcement.                                                                                                                                              |
 | `planGeneration`, `applyGeneration`                                                                                                                                                                                                                                                                                                   | Shared preview and execution helpers for generation plans.                                                                                                                                                |
-| `renderGenerationPlan`, `renderGenerationResult`, `renderDeadCodeReport`, `describeError`                                                                                                                                                                                                                                             | Pure preview, summary, report and error text. Pass `commandId` to the result renderer for command-specific CLI messages.                                                                                  |
+| `renderGenerationPlan`, `renderGenerationResult`, `renderDeadCodeReport`, `renderDeadCodeReportBlocks`, `describeError`                                                                                                                                                                                                               | Pure preview, summary, report and error text. Dead-report blocks identify warnings, tables, info and the summary. Pass `commandId` to the result renderer for command-specific CLI messages.              |
 | `generateOptionsSchema`, `generateSelectorOptionsSchema`, `generateDomainOptionsSchema`, `generateServiceOptionsSchema`, `generateUnitOfWorkOptionsSchema`, `generateSelectorMethodOptionsSchema`, `generateSelectorFieldInjectionOptionsSchema`, `generateActionOptionsSchema`, `generateCriteriaOptionsSchema`, `deadOptionsSchema` | Standalone command option validation, also available on each descriptor.                                                                                                                                  |
 | `ApxError`                                                                                                                                                                                                                                                                                                                            | Base class for every error apx-core throws on purpose. Carries a stable `code`, optional structured `data`, and a default English `message`.                                                              |
 | `isApxError(error)`                                                                                                                                                                                                                                                                                                                   | Structural type guard for `ApxError`; safe across duplicate copies of this package.                                                                                                                       |
@@ -56,8 +56,8 @@ the ten inferred command options types (`GenerateOptions`, `GenerateSelectorOpti
 `PlannedArtifact`, `GenerationPlan`, `EngineOptions`, `OverwritePolicy`,
 `GenerationManifest`, `AepCommandResult`), `SObjectDescribeView`, `ApiVersionOptions`,
 `AepLayout`, naming inputs and results, and dead-code models (`DeadConnection`,
-`CandidateClass`, `SymbolTable`, `ComponentRef`, `DeadClassFinding`, `DeadCodeResult`,
-`BindingScan`, `DependencyGraph`, `ManifestOptions`, `ManifestResult`).
+`CandidateClass`, `SymbolTable`, `SymbolProperty`, `ComponentRef`, `DeadClassFinding`, `DeadCodeResult`,
+`BindingScan`, `DependencyGraph`, `ManifestOptions`, `ManifestResult`) and `DeadReportBlock`.
 
 ```ts
 import { isApxError } from '@syntax-syllogism/apx-core';
@@ -83,23 +83,28 @@ Errors are reported as `ApxError` instances (or area-specific subclasses).
 The `code` and the shape of `data` are part of the public API; the `message`
 text is not and may be reworded in any release.
 
-| Code                     | Data                                                 | Meaning                                                       |
-| ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------- |
-| `org-required`           | `{ commandId }`                                      | A required-org use case received no connection.               |
-| `nothing-selected`       | —                                                    | Aggregate generation selected no artifact groups.             |
-| `cancelled`              | `{ created: string[] }` during apply; otherwise none | The caller aborted; completed writes remain on disk.          |
-| `duplicate-path`         | `{ relativePath }`                                   | Two generation artifacts share a path.                        |
-| `file-exists`            | `{ absolutePath }`                                   | The error overwrite policy refuses an existing file.          |
-| `write-failed`           | `{ absolutePath, cause }`                            | An artifact or manifest could not be written.                 |
-| `template-missing`       | `{ artifactId, flavor }`                             | The requested artifact/flavor has no template.                |
-| `template-empty`         | `{ artifactId, flavor }`                             | The renderer returned no content.                             |
-| `test-pairing-invariant` | `{ name }`                                           | A test-only class is missing its paired test in the manifest. |
-| `sobject-not-found`      | `{ sobject }`                                        | The describe request returned `NOT_FOUND`.                    |
-| `describe-failed`        | `{ sobject, cause }`                                 | Another describe failure occurred.                            |
+| Code                     | Data                                                 | Meaning                                                                                                     |
+| ------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `org-required`           | `{ commandId }`                                      | A required-org use case received no connection.                                                             |
+| `nothing-selected`       | —                                                    | Aggregate generation selected no artifact groups.                                                           |
+| `cancelled`              | `{ created: string[] }` during apply; otherwise none | The caller aborted; completed writes remain on disk.                                                        |
+| `duplicate-path`         | `{ relativePath }`                                   | Two generation artifacts share a path.                                                                      |
+| `file-exists`            | `{ absolutePath }`                                   | The error overwrite policy refuses an existing file.                                                        |
+| `write-failed`           | `{ absolutePath, cause }`                            | An artifact or manifest could not be written.                                                               |
+| `template-missing`       | `{ artifactId, flavor }`                             | The requested artifact/flavor has no template.                                                              |
+| `template-empty`         | `{ artifactId, flavor }`                             | The renderer returned no content.                                                                           |
+| `test-pairing-invariant` | `{ name }`                                           | A test-only class is missing its paired test in the manifest.                                               |
+| `sobject-not-found`      | `{ sobject }`                                        | The describe request returned `NOT_FOUND`.                                                                  |
+| `describe-failed`        | `{ sobject, cause }`                                 | Another describe failure occurred.                                                                          |
+| `invalid-identifier`     | `{ kind, value }`                                    | An input or generated Salesforce name violates identifier or length rules.                                  |
+| `path-outside-output`    | `{ baseDir, relativePath }`                          | An artifact path is absolute, escapes the output folder, or follows a symbolic link to a target outside it. |
+| `invalid-xml-value`      | `{ value }`                                          | A value contains a character that XML 1.0 forbids.                                                          |
+| `incomplete-query`       | `{ object, totalSize, recordCount }`                 | An inventory or binding query returned incomplete data.                                                     |
 
 Invalid command options throw `ZodError`; `describeError` returns the first issue
 as a title and any remaining issues as detail. Aggregate `generate.plan` converts
 the empty-selection schema issue to `ApxError` with code `nothing-selected`.
+Generation use cases convert identifier schema issues to `invalid-identifier`.
 
 Describe failures retain the original error message. External query and project
 configuration errors propagate to the caller.
@@ -111,6 +116,10 @@ renaming an export, changing a signature or result shape, changing an error
 `code`, changing a generated file's content or path, or rejecting input that
 was previously valid is a major change. Consumers should pin an exact version
 and upgrade deliberately.
+
+`npm run pack:check` fails when a runtime dependency major version changes
+without a breaking version bump relative to the latest `v*.*.*` release tag, so
+dependency upgrades that affect consumers need an explicit release decision.
 
 ## Development
 

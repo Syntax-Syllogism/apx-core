@@ -1,4 +1,5 @@
 import { expect } from 'chai';
+import { renderManifest } from '../../src/dead/destructiveManifest.js';
 import { classifyClasses } from '../../src/dead/classify.js';
 import type { CandidateClass, ComponentRef, SymbolTable } from '../../src/dead/types.js';
 
@@ -35,6 +36,71 @@ const classify = (args: {
   });
 
 describe('classifyClasses', () => {
+  const testSymbol = plainSymbol({ tableDeclaration: { annotations: [{ name: 'IsTest' }], modifiers: [] } });
+
+  for (const cycle of [false, true]) {
+    for (const blocker of ['live test', 'ignored class']) {
+      it(`keeps a ${cycle ? 'cycle' : 'test-only subject'} when its test is blocked by a ${blocker}`, () => {
+        const candidates = [
+          candidate('a'),
+          candidate('helper', 'TestDataFactory', testSymbol),
+          candidate('live', 'LiveTest', testSymbol),
+          candidate('ignored', 'Ignored'),
+          ...(cycle ? [candidate('b')] : []),
+        ];
+        const edges = [
+          ['helper', 'a'],
+          ...(cycle
+            ? [
+                ['a', 'b'],
+                ['b', 'a'],
+              ]
+            : []),
+          blocker === 'live test' ? ['live', 'helper'] : ['helper', 'ignored'],
+        ];
+        const result = classify({
+          candidates,
+          inbound: candidates.map(({ id }) => [
+            id,
+            edges.filter((edge) => edge[1] === id).map(([source]) => ref(source)),
+          ]),
+          outbound: candidates.map(({ id }) => [
+            id,
+            edges.filter((edge) => edge[0] === id).map(([, target]) => ref(target)),
+          ]),
+          ignorePatterns: ['Ignored'],
+        });
+        expect(result.testOfDead).to.deep.equal([]);
+        expect(renderManifest(result, '62.0', false).members).to.deep.equal([]);
+      });
+    }
+  }
+
+  it('keeps dead-only manifests closed through multiple cascade rounds', () => {
+    const result = classify({
+      candidates: [
+        candidate('a'),
+        candidate('b'),
+        candidate('c'),
+        candidate('test', 'ATest', testSymbol),
+        candidate('unrelated'),
+      ],
+      inbound: [
+        ['a', [ref('test')]],
+        ['b', [ref('a')]],
+        ['c', [ref('b')]],
+      ],
+      outbound: [
+        ['test', [ref('a')]],
+        ['a', [ref('b')]],
+        ['b', [ref('c')]],
+      ],
+    });
+    expect(result.dead.map(({ id }) => id)).to.deep.equal(['b', 'c', 'unrelated']);
+    expect(renderManifest(result, '62.0', true).members).to.deep.equal(['unrelated']);
+    expect(renderManifest(result, '62.0', false).members).to.deep.equal(['a', 'ATest', 'b', 'c', 'unrelated']);
+  });
+
   it('finds an unreferenced class and keeps Apex and non-Apex references alive', () => {
     const result = classify({
       candidates: [candidate('dead'), candidate('apexLive'), candidate('lwcLive')],

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { UiHint } from './useCase.js';
 import { DEFAULT_OUTPUT_PATH, isValidOrderValue, isWithinCustomMetadataNameLimit } from './aep/support.js';
-import { domainProcessBindingDeveloperName } from './aep/naming/naming.js';
+import { APEX_IDENTIFIER, SOBJECT_IDENTIFIER, domainProcessBindingDeveloperName } from './aep/naming/naming.js';
 import { TRIGGER_OPERATION_OPTIONS } from './aep/model/constants.js';
 
 const field = <T extends z.ZodType>(schema: T, ui: UiHint): T => schema.meta({ ui });
@@ -17,17 +17,30 @@ export const enumValue = <T extends string>(values: readonly [T, ...T[]], label:
   field(z.enum(values), { kind: 'enum', label });
 const strings = (label: string): z.ZodArray<z.ZodString> =>
   field(z.array(z.string().trim().min(1)), { kind: 'multiString', label });
-const requiredText = (label: string): z.ZodString => field(z.string().min(1), { kind: 'string', label });
+const identifier = (label: string, pattern = APEX_IDENTIFIER, allowBlank = false): z.ZodString =>
+  field(
+    z.string().superRefine((value, ctx) => {
+      if ((allowBlank && !value.trim()) || pattern.test(allowBlank ? value.trim() : value)) return;
+      ctx.addIssue({
+        code: 'custom',
+        params: { apxCode: 'invalid-identifier' },
+        message: `Invalid ${label}: "${value}".`,
+      });
+    }),
+    { kind: 'string', label }
+  );
+const decimal = (label: string): z.ZodString =>
+  field(z.string().refine(isValidOrderValue, `${label} must be a numeric string.`), { kind: 'string', label });
 const output = { outputPath: text('Output folder', { kind: 'folder' }).default(DEFAULT_OUTPUT_PATH) };
-const common = { ...output, apiVersion: text('API version').optional() };
-const object = { sobject: requiredText('SObject API name') };
+const common = { ...output, apiVersion: decimal('API version').optional() };
+const object = { sobject: identifier('SObject API name', SOBJECT_IDENTIFIER) };
 const flavored = {
   ...common,
   ...object,
   flavor: enumValue(['fflib', 'at4dx'], 'Framework'),
-  prefix: text('Prefix').optional(),
+  prefix: identifier('Prefix', /^(?:[A-Za-z][A-Za-z0-9_]*)?$/).optional(),
 };
-const bindingSequence = text('Binding sequence').default('1000.0');
+const bindingSequence = decimal('Binding sequence').default('1000.0');
 
 export const generateOptionsSchema = z
   .object({
@@ -51,15 +64,15 @@ export const generateDomainOptionsSchema = z.object(flavored);
 export const generateUnitOfWorkOptionsSchema = z.object({ ...flavored, bindingSequence });
 export const generateServiceOptionsSchema = z.object({
   ...common,
-  serviceBasename: requiredText('Service basename'),
+  serviceBasename: identifier('Service basename'),
   flavor: enumValue(['fflib', 'at4dx'], 'Framework'),
-  prefix: text('Prefix').optional(),
+  prefix: identifier('Prefix', /^(?:[A-Za-z][A-Za-z0-9_]*)?$/).optional(),
 });
 export const generateSelectorMethodOptionsSchema = z.object({
   ...common,
   ...object,
-  className: requiredText('Class name'),
-  sobjectSelectorClassName: requiredText('SObject selector class name'),
+  className: identifier('Class name'),
+  sobjectSelectorClassName: identifier('SObject selector class name'),
 });
 export const generateSelectorFieldInjectionOptionsSchema = z.object({
   ...output,
@@ -69,10 +82,11 @@ export const generateSelectorFieldInjectionOptionsSchema = z.object({
     label: 'Fields',
   }),
   fieldsetName: field(
-    z.string().superRefine((value, ctx) => {
+    identifier('Fieldset name', APEX_IDENTIFIER, true).superRefine((value, ctx) => {
       if (!isWithinCustomMetadataNameLimit(value.trim()))
         ctx.addIssue({
           code: 'custom',
+          params: { apxCode: 'invalid-identifier' },
           message: `The generated field set name \`${value.trim()}\` is longer than the 40-character Salesforce limit.`,
         });
     }),
@@ -84,13 +98,13 @@ export const generateSelectorFieldInjectionOptionsSchema = z.object({
 const processFields = {
   ...common,
   ...object,
-  className: requiredText('Class name'),
+  className: identifier('Class name'),
   triggerOperation: enumValue(TRIGGER_OPERATION_OPTIONS, 'Trigger operation').default('Before_Insert'),
   order: field(
     z.string().refine(isValidOrderValue, '`--order` must be a decimal-like value such as `10.1` or `10.2`.'),
     { kind: 'string', label: 'Order' }
   ).default('10.1'),
-  processName: text('Process name').optional(),
+  processName: identifier('Process name', APEX_IDENTIFIER, true).optional(),
   description: text('Description').optional(),
 };
 const processSchema = (type: 'Action' | 'Criteria'): z.ZodObject<typeof processFields> =>
@@ -100,6 +114,7 @@ const processSchema = (type: 'Action' | 'Criteria'): z.ZodObject<typeof processF
       ctx.addIssue({
         code: 'custom',
         path: ['processName'],
+        params: { apxCode: 'invalid-identifier' },
         message: `The generated binding developer name \`${name}\` is longer than the 40-character Salesforce limit.`,
       });
   });

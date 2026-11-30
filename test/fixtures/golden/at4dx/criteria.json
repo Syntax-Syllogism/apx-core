@@ -1,0 +1,27 @@
+[
+  {
+    "id": "criteriaClass",
+    "relativePath": "main/classes/criteria/PropertyIsActive.cls",
+    "content": "public inherited sharing class PropertyIsActive implements IDomainProcessCriteria {\n  private List<SObject> recordsToEvaluate = new List<SObject>();\n\n  public IDomainProcessCriteria setRecordsToEvaluate(List<SObject> recordsToEvaluate) {\n    this.recordsToEvaluate = recordsToEvaluate == null ? new List<SObject>() : recordsToEvaluate;\n    return this;\n  }\n\n  public List<SObject> run() {\n    List<pkg__Property__c> scopedRecords = (List<pkg__Property__c>) this.recordsToEvaluate;\n    // TODO: implement criteria evaluation and return matching records.\n    if (scopedRecords.isEmpty()) return new List<SObject>();\n    List<SObject> result = new List<SObject>();\n    for (pkg__Property__c recordValue : scopedRecords) {\n      result.add(recordValue);\n    }\n    return result;\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/criteria/PropertyIsActive.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "criteriaUnitTest",
+    "relativePath": "test/classes/criteria/PropertyIsActiveTest.cls",
+    "content": "@IsTest\nprivate class PropertyIsActiveTest {\n  @IsTest\n  private static void testRun() {\n    PropertyIsActive criteria = new PropertyIsActive();\n    criteria.setRecordsToEvaluate(new List<SObject>{ new pkg__Property__c() });\n\n    Test.startTest();\n    List<SObject> result = criteria.run();\n    Test.stopTest();\n\n    System.assertEquals(1, result.size());\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/criteria/PropertyIsActiveTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "domainProcessBinding",
+    "relativePath": "main/schema/custommetadata/applicationFactoryBindings/domainProcessBindings/DomainProcessBinding.PropertyDefaults10_1Criteria.md-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomMetadata xmlns=\"http://soap.sforce.com/2006/04/metadata\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n    <label>PropertyDefaults10_1Criteria</label>\n    <protected>false</protected>\n    <values>\n        <field>ClassToInject__c</field>\n        <value xsi:type=\"xsd:string\">PropertyIsActive</value>\n    </values>\n    <values>\n        <field>Description__c</field>\n        <value xsi:type=\"xsd:string\">Configure defaults for &quot;new&quot; &amp; existing properties.</value>\n    </values>\n    <values>\n        <field>DomainMethodToken__c</field>\n        <value xsi:nil=\"true\"/>\n    </values>\n    <values>\n        <field>ExecuteAsynchronous__c</field>\n        <value xsi:type=\"xsd:boolean\">false</value>\n    </values>\n    <values>\n        <field>IsActive__c</field>\n        <value xsi:type=\"xsd:boolean\">true</value>\n    </values>\n    <values>\n        <field>LogicalInverse__c</field>\n        <value xsi:type=\"xsd:boolean\">false</value>\n    </values>\n    <values>\n        <field>OrderOfExecution__c</field>\n        <value xsi:type=\"xsd:double\">10.1</value>\n    </values>\n    <values>\n        <field>PreventRecursive__c</field>\n        <value xsi:type=\"xsd:boolean\">false</value>\n    </values>\n    <values>\n        <field>ProcessContext__c</field>\n        <value xsi:type=\"xsd:string\">TriggerExecution</value>\n    </values>\n    <values>\n        <field>RelatedDomainBindingSObjectAlternate__c</field>\n        <value xsi:nil=\"true\"/>\n    </values>\n    <values>\n        <field>RelatedDomainBindingSObject__c</field>\n        <value xsi:type=\"xsd:string\">pkg__Property__c</value>\n    </values>\n    <values>\n        <field>TriggerOperation__c</field>\n        <value xsi:type=\"xsd:string\">Before_Insert</value>\n    </values>\n    <values>\n        <field>Type__c</field>\n        <value xsi:type=\"xsd:string\">Criteria</value>\n    </values>\n</CustomMetadata>\n"
+  }
+]

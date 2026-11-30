@@ -1,5 +1,5 @@
 export const domainUnitTest = `@IsTest
-private class <%= it.implementationClassName %>Test {
+private class <%= it.unitTestClassName %> {
   @IsTest
   private static void testNewInstanceMethod() {
     Id recordId = fflib_IDGenerator.generate(<%= it.apiName %>.SObjectType);

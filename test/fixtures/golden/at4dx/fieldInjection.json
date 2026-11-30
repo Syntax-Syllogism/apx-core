@@ -1,0 +1,12 @@
+[
+  {
+    "id": "selectorInclusionFieldSet",
+    "relativePath": "main/schema/objects/pkg__Property__c/fieldSets/SelectorInclusion_PropertyFields.fieldSet-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<FieldSet xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <fullName>SelectorInclusion_PropertyFields</fullName>\n    <description>Fields for &lt;Property&gt;.</description>\n    <displayedFields>\n        <field>Name</field>\n        <isFieldManaged>false</isFieldManaged>\n        <isRequired>false</isRequired>\n    </displayedFields>\n    <displayedFields>\n        <field>Detail__c</field>\n        <isFieldManaged>false</isFieldManaged>\n        <isRequired>false</isRequired>\n    </displayedFields>\n    <label>Property &amp; Details</label>\n</FieldSet>\n"
+  },
+  {
+    "id": "selectorConfigFieldSetInclusionBinding",
+    "relativePath": "main/schema/custommetadata/applicationFactoryBindings/selectorConfigFieldSetInclusions/SelectorConfig_FieldSetInclusion.SelectorInclusion_PropertyFields.md-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomMetadata xmlns=\"http://soap.sforce.com/2006/04/metadata\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n    <label>Property &amp; Details</label>\n    <protected>false</protected>\n    <values>\n        <field>BindingSObjectAlternate__c</field>\n        <value xsi:nil=\"true\"/>\n    </values>\n    <values>\n        <field>BindingSObject__c</field>\n        <value xsi:type=\"xsd:string\">pkg__Property__c</value>\n    </values>\n    <values>\n        <field>FieldsetName__c</field>\n        <value xsi:type=\"xsd:string\">SelectorInclusion_PropertyFields</value>\n    </values>\n    <values>\n        <field>IsActive__c</field>\n        <value xsi:type=\"xsd:boolean\">true</value>\n    </values>\n</CustomMetadata>\n"
+  }
+]

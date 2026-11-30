@@ -1,3 +1,4 @@
+import { ApxError } from '../../errors.js';
 import { pluralizeWord } from './pluralize.js';
 
 export const CLASS_FILE_EXTENSION = '.cls';
@@ -7,13 +8,32 @@ export const FIELD_SET_FILE_EXTENSION = '.fieldSet-meta.xml';
 export const MAX_APEX_TYPE_NAME_LENGTH = 40;
 export const MAX_CUSTOM_METADATA_RECORD_NAME_LENGTH = 40;
 
-export const classFilename = (className: string): string => `${className}${CLASS_FILE_EXTENSION}`;
+export const APEX_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
+const METADATA_IDENTIFIER = /^[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*$/;
+export const SOBJECT_IDENTIFIER =
+  /^(?:[A-Za-z][A-Za-z0-9]*__)?[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*__(?:c|mdt|e)$|^[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*$/i;
+
+const validateIdentifier = (value: string, kind: string, pattern: RegExp, maxLength = Infinity): string => {
+  if (!pattern.test(value) || value.length > maxLength) {
+    throw new ApxError('invalid-identifier', `Invalid ${kind}: "${value}".`, { kind, value });
+  }
+  return value;
+};
+const apexName = (name: string): string =>
+  validateIdentifier(name, 'Apex type name', APEX_IDENTIFIER, MAX_APEX_TYPE_NAME_LENGTH);
+const metadataName = (name: string): string =>
+  validateIdentifier(name, 'metadata developer name', METADATA_IDENTIFIER, MAX_CUSTOM_METADATA_RECORD_NAME_LENGTH);
+export const validateSObjectName = (name: string): string =>
+  validateIdentifier(name, 'SObject API name', SOBJECT_IDENTIFIER);
+
+export const classFilename = (className: string): string => `${apexName(className)}${CLASS_FILE_EXTENSION}`;
 export const classMetadataFilename = (className: string): string =>
   `${classFilename(className)}${METADATA_FILE_EXTENSION}`;
-export const triggerFilename = (triggerName: string): string => `${triggerName}${TRIGGER_FILE_EXTENSION}`;
+export const triggerFilename = (triggerName: string): string => `${apexName(triggerName)}${TRIGGER_FILE_EXTENSION}`;
 export const triggerMetadataFilename = (triggerName: string): string =>
   `${triggerFilename(triggerName)}${METADATA_FILE_EXTENSION}`;
-export const fieldSetFilename = (fieldSetName: string): string => `${fieldSetName}${FIELD_SET_FILE_EXTENSION}`;
+export const fieldSetFilename = (fieldSetName: string): string =>
+  `${metadataName(fieldSetName)}${FIELD_SET_FILE_EXTENSION}`;
 
 export type SObjectNameInput = { apiName: string; isCustom: boolean; prefix?: string };
 
@@ -85,7 +105,8 @@ export type FieldInjectionNames = {
   bindingMetadataFileName: string;
 };
 
-const classPrefix = (prefix?: string): string => (prefix ? `${prefix.toUpperCase()}_` : '');
+const classPrefix = (prefix?: string): string =>
+  prefix ? `${validateIdentifier(prefix, 'prefix', APEX_IDENTIFIER).toUpperCase()}_` : '';
 const withUnitTestSuffix = (className: string): string => {
   const suffix = 'Test';
   const maxBaseLength = MAX_APEX_TYPE_NAME_LENGTH - suffix.length;
@@ -104,30 +125,43 @@ const stripLeadingPrefix = (apiName: string, prefixValue: string): string => {
 const baseNameFromApi = (apiName: string, prefix?: string): string => {
   const pref = classPrefix(prefix);
   const withoutPrefix = stripLeadingPrefix(apiName, pref);
-  const cleaned = withoutPrefix.replace('__c', '').replaceAll('_', '');
+  const cleaned = withoutPrefix.replaceAll('_', '');
   return pluralizeWord(cleaned);
 };
 
-const nonPluralBaseNameFromApi = (apiName: string): string => apiName.replace('__c', '').replaceAll('_', '');
+const unqualifiedObjectName = (apiName: string): string =>
+  validateSObjectName(apiName)
+    .replace(/__(?:c|mdt|e)$/i, '')
+    .replace(/^[A-Za-z][A-Za-z0-9]*__/, '');
 
 export const buildSObjectNames = ({ apiName, isCustom, prefix }: SObjectNameInput): SObjectNames => {
   const pref = classPrefix(prefix);
-  const base = baseNameFromApi(apiName, prefix);
+  const applicationFactoryLabel = metadataName(unqualifiedObjectName(apiName));
+  const base = baseNameFromApi(applicationFactoryLabel, prefix);
   const selectorImplementationClassName = `${pref}${base}Selector`;
   const selectorInterfaceClassName = `${pref}I${base}Selector`;
   const domainImplementationClassName = `${pref}${base}`;
   const domainInterfaceClassName = `${pref}I${base}`;
-  const applicationFactoryLabel = apiName.replace(/__c$/i, '');
+  const selectorUnitTestClassName = `${selectorImplementationClassName}Test`;
+  const domainUnitTestClassName = `${domainImplementationClassName}Test`;
+  [
+    selectorImplementationClassName,
+    selectorInterfaceClassName,
+    selectorUnitTestClassName,
+    domainImplementationClassName,
+    domainInterfaceClassName,
+    domainUnitTestClassName,
+  ].forEach(apexName);
   return {
     apiName,
     isCustom,
     selectorInterfaceClassName,
     selectorImplementationClassName,
-    selectorUnitTestClassName: `${selectorImplementationClassName}Test`,
+    selectorUnitTestClassName,
     selectorBindingMetadataFileName: `ApplicationFactory_SelectorBinding.${applicationFactoryLabel}.md-meta.xml`,
     domainInterfaceClassName,
     domainImplementationClassName,
-    domainUnitTestClassName: `${domainImplementationClassName}Test`,
+    domainUnitTestClassName,
     domainBindingMetadataFileName: `ApplicationFactory_DomainBinding.${applicationFactoryLabel}.md-meta.xml`,
     unitOfWorkBindingMetadataFileName: `ApplicationFactory_UnitOfWorkBinding.${applicationFactoryLabel}.md-meta.xml`,
     applicationFactoryLabel,
@@ -136,16 +170,20 @@ export const buildSObjectNames = ({ apiName, isCustom, prefix }: SObjectNameInpu
 
 export const buildServiceNames = ({ basename, prefix }: ServiceNameInput): ServiceNames => {
   const pref = classPrefix(prefix);
+  validateIdentifier(basename, 'service basename', APEX_IDENTIFIER);
   const facadeClassName = `${pref}${basename}Service`;
   const interfaceClassName = `${pref}I${basename}Service`;
   const implementationClassName = `${pref}${basename}ServiceImpl`;
   const exceptionClassName = `${pref}${basename}ServiceException`;
+  const unitTestClassName = `${facadeClassName}Test`;
+  [facadeClassName, implementationClassName, exceptionClassName, unitTestClassName].forEach(apexName);
+  metadataName(interfaceClassName);
   return {
     facadeClassName,
     interfaceClassName,
     implementationClassName,
     exceptionClassName,
-    unitTestClassName: `${facadeClassName}Test`,
+    unitTestClassName,
     bindingMetadataFileName: `ApplicationFactory_ServiceBinding.${interfaceClassName}.md-meta.xml`,
   };
 };
@@ -155,10 +193,10 @@ export const buildSelectorMethodNames = ({
   sobjectApiName,
   sobjectSelectorClassName,
 }: SelectorMethodNameInput): SelectorMethodNames => ({
-  className,
+  className: apexName(className),
   unitTestClassName: withUnitTestSuffix(className),
-  sobjectApiName,
-  sobjectSelectorClassName,
+  sobjectApiName: validateSObjectName(sobjectApiName),
+  sobjectSelectorClassName: apexName(sobjectSelectorClassName),
 });
 
 const toBindingOrderToken = (order: string): string => order.replaceAll('.', '_');
@@ -174,15 +212,20 @@ export const domainProcessBindingDeveloperName = (args: {
 };
 
 const domainProcessBindingFilename = (developerName: string): string =>
-  `DomainProcessBinding.${developerName}.md-meta.xml`;
+  `DomainProcessBinding.${metadataName(developerName)}.md-meta.xml`;
 
 const buildDomainProcessNames = (args: DomainProcessNameInput, type: DomainProcessType): DomainProcessNames => {
-  const bindingDeveloperName = domainProcessBindingDeveloperName({
-    className: args.className,
-    processName: args.processName,
-    order: args.order,
-    type,
-  });
+  apexName(args.className);
+  validateSObjectName(args.sobjectApiName);
+  if (args.processName?.trim()) validateIdentifier(args.processName.trim(), 'process name', APEX_IDENTIFIER);
+  const bindingDeveloperName = metadataName(
+    domainProcessBindingDeveloperName({
+      className: args.className,
+      processName: args.processName,
+      order: args.order,
+      type,
+    })
+  );
   return {
     className: args.className,
     unitTestClassName: withUnitTestSuffix(args.className),
@@ -199,7 +242,7 @@ export const buildActionNames = (args: DomainProcessNameInput): DomainProcessNam
   buildDomainProcessNames(args, 'Action');
 
 export const selectorInclusionBindingFilename = (developerName: string): string =>
-  `SelectorConfig_FieldSetInclusion.${developerName}.md-meta.xml`;
+  `SelectorConfig_FieldSetInclusion.${metadataName(developerName)}.md-meta.xml`;
 
 export const buildFieldInjectionNames = ({
   sobjectApiName,
@@ -209,12 +252,12 @@ export const buildFieldInjectionNames = ({
   const suffix = 'Fields';
   const maxFieldsetNameLength = MAX_APEX_TYPE_NAME_LENGTH;
   const maxBaseLength = Math.max(1, maxFieldsetNameLength - prefix.length - suffix.length);
-  const defaultBase = truncateToMaxLength(nonPluralBaseNameFromApi(sobjectApiName), maxBaseLength);
+  const defaultBase = truncateToMaxLength(unqualifiedObjectName(sobjectApiName).replaceAll('_', ''), maxBaseLength);
   const defaultFieldsetName = `${prefix}${defaultBase}${suffix}`;
   const trimmedFieldsetName = fieldsetName?.trim() ?? '';
   const candidateFieldsetName = trimmedFieldsetName.length > 0 ? trimmedFieldsetName : defaultFieldsetName;
-  const resolvedFieldsetName = truncateToMaxLength(candidateFieldsetName, maxFieldsetNameLength);
-  const bindingDeveloperName = truncateToMaxLength(resolvedFieldsetName, MAX_APEX_TYPE_NAME_LENGTH);
+  const resolvedFieldsetName = metadataName(candidateFieldsetName);
+  const bindingDeveloperName = resolvedFieldsetName;
   return {
     sobjectApiName,
     fieldsetName: resolvedFieldsetName,

@@ -1,3 +1,5 @@
+import { validateSObjectName } from '../naming/naming.js';
+
 export type AepLayout = { mainClasses: string; mainSchema: string; testClasses: string };
 
 export const DEFAULT_LAYOUT: AepLayout = {
@@ -82,6 +84,6 @@ export class PathResolver {
   }
 
   public fieldSetDir(sobjectApiName: string): string {
-    return `${this.layout.mainSchema}/objects/${sobjectApiName}/fieldSets`;
+    return `${this.layout.mainSchema}/objects/${validateSObjectName(sobjectApiName)}/fieldSets`;
   }
 }

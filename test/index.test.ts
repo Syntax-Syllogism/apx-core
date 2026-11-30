@@ -68,6 +68,7 @@ describe('public API', () => {
       'isWithinCustomMetadataNameLimit',
       'planGeneration',
       'renderDeadCodeReport',
+      'renderDeadCodeReportBlocks',
       'renderDestructiveChanges',
       'renderEmptyPackage',
       'renderGenerationPlan',

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "selectorClass",
+    "relativePath": "main/classes/selectors/AX_PropertiesSelector.cls",
+    "content": "public inherited sharing class AX_PropertiesSelector extends ApplicationSObjectSelector implements AX_IPropertiesSelector {\n  public static AX_IPropertiesSelector newInstance() {\n    return (AX_IPropertiesSelector) Application.Selector.newInstance(pkg__Property__c.SObjectType);\n  }\n\n  public Schema.SObjectType getSObjectType() {\n    return pkg__Property__c.SObjectType;\n  }\n\n  public override List<Schema.SObjectField> getSObjectFieldList() {\n    return new List<Schema.SObjectField>{\n      pkg__Property__c.Name\n    };\n  }\n\n  @TestVisible\n  private List<Schema.SObjectField> getAdditionalSObjectFieldList() {\n    return new List<Schema.SObjectField>();\n  }\n\n  public List<pkg__Property__c> selectById(Set<Id> idSet) {\n    return (List<pkg__Property__c>) Database.query(newQueryFactory().setCondition('id in :idSet').toSOQL());\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/selectors/AX_PropertiesSelector.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorInterface",
+    "relativePath": "main/classes/selectors/AX_IPropertiesSelector.cls",
+    "content": "public interface AX_IPropertiesSelector extends IApplicationSObjectSelector {\n  List<pkg__Property__c> selectById(Set<Id> idSet);\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/selectors/AX_IPropertiesSelector.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorUnitTest",
+    "relativePath": "test/classes/selectors/AX_PropertiesSelectorTest.cls",
+    "content": "@IsTest\nprivate class AX_PropertiesSelectorTest {\n  @IsTest\n  private static void testKnownSelectorMethods() {\n    Test.startTest();\n\n    System.assert(AX_PropertiesSelector.newInstance().selectById(new Set<Id>{fflib_IDGenerator.generate(pkg__Property__c.SObjectType)}).isEmpty(), 'AX_PropertiesSelector selectById verification method failed.');\n    System.assert(new AX_PropertiesSelector().getAdditionalSObjectFieldList().isEmpty(), 'AX_PropertiesSelector getAdditionalSObjectFieldList verification method failed.');\n\n    Test.stopTest();\n  }\n}"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/selectors/AX_PropertiesSelectorTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorBinding",
+    "relativePath": "main/schema/custommetadata/applicationFactoryBindings/selectorBindings/ApplicationFactory_SelectorBinding.Property.md-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomMetadata xmlns=\"http://soap.sforce.com/2006/04/metadata\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n    <label>Property</label>\n    <protected>false</protected>\n    <values>\n        <field>BindingSObjectAlternate__c</field>\n        <value xsi:type=\"xsd:string\">pkg__Property__c</value>\n    </values>\n    <values>\n        <field>BindingSObject__c</field>\n        <value xsi:nil=\"true\"/>\n    </values>\n    <values>\n        <field>To__c</field>\n        <value xsi:type=\"xsd:string\">AX_PropertiesSelector</value>\n    </values>\n</CustomMetadata>\n"
+  }
+]

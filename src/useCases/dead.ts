@@ -29,7 +29,26 @@ export const dead: ReadUseCase<typeof deadOptionsSchema, DeadUseCaseResult> = {
     checkCancelled(ctx);
     const connection = requireConnection(conn, dead.descriptor);
     const parsed = deadOptionsSchema.parse(options);
-    const queries = connection as unknown as DeadConnection;
+    const queries: DeadConnection = {
+      tooling: {
+        autoFetchQuery: async <T>(soql: string) =>
+          connection.tooling.query<T & Record<string, unknown>>(soql, { autoFetch: true }),
+        query: async <T>(soql: string) => connection.tooling.query<T & Record<string, unknown>>(soql),
+      },
+      query: async <T>(soql: string) => {
+        let page = await connection.query<T & Record<string, unknown>>(soql);
+        const { totalSize } = page;
+        const records: T[] = [...page.records];
+        const locators = new Set<string>();
+        while (!page.done && page.nextRecordsUrl && !locators.has(page.nextRecordsUrl)) {
+          locators.add(page.nextRecordsUrl);
+          // eslint-disable-next-line no-await-in-loop -- Each page supplies the next query locator.
+          page = await connection.queryMore<T & Record<string, unknown>>(page.nextRecordsUrl);
+          for (const record of page.records) records.push(record);
+        }
+        return { records, done: page.done, totalSize };
+      },
+    };
     startProgress(ctx, 'inventory');
     const candidates = await fetchClassInventory(queries);
     startProgress(ctx, 'bindings');

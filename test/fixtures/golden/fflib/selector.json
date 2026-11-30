@@ -1,0 +1,32 @@
+[
+  {
+    "id": "selectorClass",
+    "relativePath": "main/classes/selectors/AccountsSelector.cls",
+    "content": "public inherited sharing class AccountsSelector extends fflib_SObjectSelector implements IAccountsSelector {\n  public static IAccountsSelector newInstance() {\n    return (IAccountsSelector) Application.Selector.newInstance(Account.SObjectType);\n  }\n\n  public AccountsSelector() {\n    super(false, fflib_SObjectSelector.DataAccess.USER_MODE);\n  }\n\n  public Schema.SObjectType getSObjectType() {\n    return Account.SObjectType;\n  }\n\n  public List<Schema.SObjectField> getSObjectFieldList() {\n    return new List<Schema.SObjectField>{\n      Account.Name\n    };\n  }\n\n  public List<Account> selectById(Set<Id> idSet) {\n    return (List<Account>) selectSObjectsById(idSet);\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/selectors/AccountsSelector.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorInterface",
+    "relativePath": "main/classes/selectors/IAccountsSelector.cls",
+    "content": "public interface IAccountsSelector extends fflib_ISObjectSelector\n{\n    List<Account> selectById(Set<Id> idSet);\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/selectors/IAccountsSelector.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorUnitTest",
+    "relativePath": "test/classes/selectors/AccountsSelectorTest.cls",
+    "content": "@IsTest\nprivate class AccountsSelectorTest {\n  @IsTest\n  private static void testKnownSelectorMethods() {\n    Test.startTest();\n\n    System.assert(AccountsSelector.newInstance().selectById(new Set<Id>{fflib_IDGenerator.generate(Account.SObjectType)}).isEmpty(), 'AccountsSelector selectById verification method failed.');\n\n    Test.stopTest();\n  }\n}"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/selectors/AccountsSelectorTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  }
+]

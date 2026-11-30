@@ -1,0 +1,94 @@
+{
+  "constructors": [],
+  "externalReferences": [],
+  "id": "ApxFxInvocableDto",
+  "innerClasses": [
+    {
+      "constructors": [],
+      "externalReferences": [],
+      "id": "NestedDto",
+      "innerClasses": [],
+      "interfaces": [],
+      "key": "NestedDto",
+      "methods": [],
+      "name": "NestedDto",
+      "namespace": null,
+      "parentClass": "",
+      "properties": [
+        {
+          "annotations": [
+            {
+              "name": "InvocableVariable"
+            }
+          ],
+          "location": {
+            "column": 23,
+            "line": 8
+          },
+          "modifiers": ["public"],
+          "name": "innerValue",
+          "references": [],
+          "type": "String"
+        }
+      ],
+      "tableDeclaration": {
+        "annotations": [],
+        "location": {
+          "column": 18,
+          "line": 6
+        },
+        "modifiers": ["public"],
+        "name": "NestedDto",
+        "references": [],
+        "type": "NestedDto"
+      },
+      "variables": []
+    }
+  ],
+  "interfaces": [],
+  "key": "ApxFxInvocableDto",
+  "methods": [],
+  "name": "ApxFxInvocableDto",
+  "namespace": null,
+  "parentClass": "",
+  "properties": [
+    {
+      "annotations": [
+        {
+          "name": "InvocableVariable"
+        }
+      ],
+      "location": {
+        "column": 19,
+        "line": 3
+      },
+      "modifiers": ["public"],
+      "name": "name",
+      "references": [],
+      "type": "String"
+    },
+    {
+      "annotations": [],
+      "location": {
+        "column": 20,
+        "line": 5
+      },
+      "modifiers": ["private"],
+      "name": "count",
+      "references": [],
+      "type": "Integer"
+    }
+  ],
+  "tableDeclaration": {
+    "annotations": [],
+    "location": {
+      "column": 14,
+      "line": 1
+    },
+    "modifiers": ["public"],
+    "name": "ApxFxInvocableDto",
+    "references": [],
+    "type": "ApxFxInvocableDto"
+  },
+  "variables": []
+}

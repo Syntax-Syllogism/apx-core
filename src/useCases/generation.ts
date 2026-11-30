@@ -1,7 +1,7 @@
 /* eslint-disable no-await-in-loop -- Observe cancellation between filesystem inspections. */
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { GenerationEngine, ensureNoPlanCollisions } from '../aep/engine/engine.js';
+import { GenerationEngine, resolveArtifacts } from '../aep/engine/engine.js';
 import type { AepCommandResult, ArtifactId, GenerationPlan } from '../aep/model/types.js';
 import { checkCancelled, type GenerationApplyContext, type ApxUseCaseContext } from '../useCase.js';
 
@@ -28,11 +28,11 @@ export const planGeneration = async (
   ctx?: ApxUseCaseContext
 ): Promise<GenerationPreview> => {
   checkCancelled(ctx);
-  ensureNoPlanCollisions(plan);
+  const artifacts = await resolveArtifacts(plan, baseDir);
   const files: PlannedFile[] = [];
-  for (const artifact of plan.artifacts) {
+  for (const artifact of artifacts) {
     checkCancelled(ctx);
-    const absolutePath = resolve(baseDir, artifact.relativePath);
+    const { absolutePath } = artifact;
     let status: PlannedFile['status'] = 'new';
     try {
       await stat(absolutePath);

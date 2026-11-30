@@ -4,11 +4,11 @@ export const selectorBinding = `<?xml version="1.0" encoding="UTF-8"?>
     <protected>false</protected>
     <values>
         <field>BindingSObjectAlternate__c</field>
-        <%= it.bindingSObjectAlternateValue %>
+        <% if (it.isCustom) { %><value xsi:type="xsd:string"><%= it.apiName %></value><% } else { %><value xsi:nil="true"/><% } %>
     </values>
     <values>
         <field>BindingSObject__c</field>
-        <%= it.bindingSObjectValue %>
+        <% if (!it.isCustom) { %><value xsi:type="xsd:string"><%= it.apiName %></value><% } else { %><value xsi:nil="true"/><% } %>
     </values>
     <values>
         <field>To__c</field>

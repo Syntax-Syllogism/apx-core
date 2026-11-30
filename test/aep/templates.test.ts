@@ -21,7 +21,7 @@ describe('aep templates registry', () => {
     // Eta compiles templates with Function; simulate a compiled template returning undefined.
     sinon.stub(globalThis, 'Function').returns({ call: () => undefined } as unknown as () => string);
     try {
-      render('apexClassMeta', 'fflib', {});
+      render('apexClassMeta', 'fflib', { apiVersion: '62.0' });
       expect.fail('Expected empty template');
     } catch (error) {
       if (!isApxError(error)) throw error;
@@ -32,11 +32,11 @@ describe('aep templates registry', () => {
     }
   });
 
-  it('does not html-escape output', () => {
+  it('keeps XML tags and attributes as markup', () => {
     const xml = render('unitOfWorkBinding', 'at4dx', {
       applicationFactoryLabel: 'Account',
-      bindingSObjectAlternateValue: '<value xsi:nil="true"/>',
-      bindingSObjectValue: '<value xsi:type="xsd:string">Account</value>',
+      apiName: 'Account',
+      isCustom: false,
       bindingSequenceValue: '1000.0',
     });
     expect(xml).to.include('<value xsi:type="xsd:string">Account</value>');
@@ -45,8 +45,8 @@ describe('aep templates registry', () => {
   it('renders selector binding custom/standard orientation correctly', () => {
     const standard = render('selectorBinding', 'at4dx', {
       applicationFactoryLabel: 'Account',
-      bindingSObjectAlternateValue: '<value xsi:nil="true"/>',
-      bindingSObjectValue: '<value xsi:type="xsd:string">Account</value>',
+      apiName: 'Account',
+      isCustom: false,
       implementationClassName: 'AccountsSelector',
     });
     expect(standard).to.include('<field>BindingSObjectAlternate__c</field>');
@@ -58,8 +58,8 @@ describe('aep templates registry', () => {
   it('renders domain binding custom/standard orientation correctly', () => {
     const custom = render('domainBinding', 'at4dx', {
       applicationFactoryLabel: 'Property',
-      bindingSObjectAlternateValue: '<value xsi:type="xsd:string">Property__c</value>',
-      bindingSObjectValue: '<value xsi:nil="true"/>',
+      apiName: 'Property__c',
+      isCustom: true,
       implementationClassName: 'Properties',
     });
     expect(custom).to.include('<field>BindingSObjectAlternate__c</field>');
@@ -78,8 +78,8 @@ describe('aep templates registry', () => {
 
     const uow = render('unitOfWorkBinding', 'at4dx', {
       applicationFactoryLabel: 'Account',
-      bindingSObjectAlternateValue: '<value xsi:nil="true"/>',
-      bindingSObjectValue: '<value xsi:type="xsd:string">Account</value>',
+      apiName: 'Account',
+      isCustom: false,
       bindingSequenceValue: '1234.5',
     });
     expect(uow).to.include('<field>BindingSequence__c</field>');
@@ -104,12 +104,12 @@ describe('aep templates registry', () => {
     expect(criteriaBinding).to.include('<value xsi:nil="true"/>');
     expect(criteriaBinding).to.include('<field>Type__c</field>');
     expect(criteriaBinding).to.include('<value xsi:type="xsd:string">Criteria</value>');
-    expect(criteriaBinding).to.include('Generated "description"');
+    expect(criteriaBinding).to.include('Generated &quot;description&quot;');
 
     const fieldSet = render('selectorInclusionFieldSet', 'at4dx', {
       fieldsetName: 'SelectorInclusion_AccountFields',
       label: 'SelectorInclusion_AccountFields',
-      description: 'Fields &lt;for&gt; selector',
+      description: 'Fields <for> selector',
       fieldNames: ['Name', 'Industry'],
     });
     expect(fieldSet).to.include('<fullName>SelectorInclusion_AccountFields</fullName>');

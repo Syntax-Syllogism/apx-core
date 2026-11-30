@@ -1,0 +1,22 @@
+[
+  {
+    "id": "selectorMethodClass",
+    "relativePath": "main/classes/selectors/SelectByName.cls",
+    "content": "/**\n* AT4DX Selector Method Injection class\n*\n* @Usage\n*   SelectByName.Parameters queryParams = new SelectByName.Parameters();\n*   List<pkg__Property__c> records = AX_PropertiesSelector.newInstance().selectInjection(SelectByName.class, queryParams);\n*/\npublic inherited sharing class SelectByName extends AbstractSelectorMethodInjectable implements ISelectorMethodInjectable {\n  public List<SObject> selectQuery() {\n    SelectByName.Parameters params = (SelectByName.Parameters) getParams();\n    fflib_QueryFactory qf = newQueryFactory();\n    qf.setCondition('');\n    return Database.query(qf.toSOQL());\n  }\n\n  public class Parameters implements ISelectorMethodParameterable {}\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/selectors/SelectByName.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "selectorMethodUnitTest",
+    "relativePath": "test/classes/selectors/SelectByNameTest.cls",
+    "content": "@IsTest\nprivate class SelectByNameTest {\n  @IsTest\n  private static void testSelectQueryMethod() {\n    Test.startTest();\n\n    System.assert(AX_PropertiesSelector.newInstance().selectInjection(SelectByName.class, null) != null, 'AX_PropertiesSelector\\'s selectInjection verification method for SelectByName selector method injection failed.');\n\n    Test.stopTest();\n  }\n}"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/selectors/SelectByNameTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  }
+]

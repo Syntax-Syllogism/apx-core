@@ -1,6 +1,7 @@
 import type { ComponentRef, DeadConnection } from './types.js';
 
 const BATCH_SIZE = 200;
+export const DEPENDENCY_ROW_CAP = 2000;
 
 type DependencyRow = {
   MetadataComponentId: string;
@@ -14,6 +15,7 @@ type DependencyRow = {
 export type DependencyGraph = {
   inbound: Map<string, ComponentRef[]>;
   outbound: Map<string, ComponentRef[]>;
+  incompleteDependencyTargets: string[];
 };
 
 const addRef = (map: Map<string, ComponentRef[]>, id: string, ref: ComponentRef): void => {
@@ -30,14 +32,23 @@ export const fetchDependencyGraph = async (conn: DeadConnection, candidateIds: s
   const batches = Array.from({ length: Math.ceil(candidateIds.length / BATCH_SIZE) }, (_, index) =>
     candidateIds.slice(index * BATCH_SIZE, (index + 1) * BATCH_SIZE)
   ).filter((ids) => ids.length > 0);
-  const results = await Promise.all(
-    batches.map((ids) => {
-      const escapedIds = ids.map((id) => `'${id.replaceAll("'", "\\'")}'`).join(', ');
-      return conn.tooling.autoFetchQuery<DependencyRow>(
-        `SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, RefMetadataComponentId, RefMetadataComponentName, RefMetadataComponentType FROM MetadataComponentDependency WHERE RefMetadataComponentType = 'ApexClass' AND RefMetadataComponentId IN (${escapedIds})`
-      );
-    })
-  );
+  const fetchBatch = async (ids: string[]): Promise<{ records: DependencyRow[]; incomplete: string[] }> => {
+    const escapedIds = ids.map((id) => `'${id.replaceAll("'", "\\'")}'`).join(', ');
+    const soql = `SELECT MetadataComponentId, MetadataComponentName, MetadataComponentType, RefMetadataComponentId, RefMetadataComponentName, RefMetadataComponentType FROM MetadataComponentDependency WHERE RefMetadataComponentType = 'ApexClass' AND RefMetadataComponentId IN (${escapedIds})`;
+    const result = conn.tooling.query
+      ? await conn.tooling.query<DependencyRow>(soql)
+      : await conn.tooling.autoFetchQuery<DependencyRow>(soql);
+    if (result.done && result.records.length === result.totalSize && result.records.length < DEPENDENCY_ROW_CAP) {
+      return { records: result.records, incomplete: [] };
+    }
+    if (ids.length === 1) return { records: result.records, incomplete: ids };
+    const midpoint = Math.floor(ids.length / 2);
+    const left = await fetchBatch(ids.slice(0, midpoint));
+    const right = await fetchBatch(ids.slice(midpoint));
+    return { records: [...left.records, ...right.records], incomplete: [...left.incomplete, ...right.incomplete] };
+  };
+
+  const results = await Promise.all(batches.map(fetchBatch));
 
   for (const result of results) {
     for (const row of result.records) {
@@ -57,5 +68,5 @@ export const fetchDependencyGraph = async (conn: DeadConnection, candidateIds: s
     }
   }
 
-  return { inbound, outbound };
+  return { inbound, outbound, incompleteDependencyTargets: results.flatMap(({ incomplete }) => incomplete) };
 };

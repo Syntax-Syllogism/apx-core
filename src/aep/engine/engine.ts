@@ -1,8 +1,14 @@
 /* eslint-disable no-await-in-loop -- Writes must finish in order for progress and partial cancellation. */
-import { access, mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { access, lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { ApxError } from '../../errors.js';
-import type { EngineOptions, GenerationManifest, GenerationPlan, OverwritePolicy } from '../model/types.js';
+import type {
+  EngineOptions,
+  GenerationManifest,
+  GenerationPlan,
+  OverwritePolicy,
+  PlannedArtifact,
+} from '../model/types.js';
 
 export const ensureNoPlanCollisions = (plan: GenerationPlan): void => {
   const seen = new Set<string>();
@@ -27,20 +33,55 @@ const fileExists = async (absolutePath: string): Promise<boolean> => {
   }
 };
 
-const resolveArtifacts = (
-  plan: GenerationPlan,
-  baseDir: string
-): Array<{ absolutePath: string; relativePath: string; content: string }> =>
-  plan.artifacts.map((artifact) => ({
-    ...artifact,
-    absolutePath: join(baseDir, artifact.relativePath),
-  }));
+const outsideOutput = (baseDir: string, relativePath: string): ApxError =>
+  new ApxError('path-outside-output', `Artifact must be inside the output folder: "${relativePath}".`, {
+    baseDir,
+    relativePath,
+  });
+
+type ResolvedArtifact = PlannedArtifact & { absolutePath: string; fromBase: string };
+
+const escapesBase = (fromBase: string): boolean =>
+  fromBase === '..' || fromBase.startsWith(`..${sep}`) || isAbsolute(fromBase);
+
+const checkSymbolicLinks = async (base: string, { fromBase, relativePath }: ResolvedArtifact): Promise<void> => {
+  let current = base;
+  for (const part of fromBase.split(sep)) {
+    current = join(current, part);
+    const entry = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+      throw error;
+    });
+    if (!entry) return;
+    if (!entry.isSymbolicLink()) continue;
+    const [canonicalBase, target] = await Promise.all([realpath(base), realpath(current)]).catch(() => {
+      throw outsideOutput(base, relativePath);
+    });
+    if (escapesBase(relative(canonicalBase, target))) throw outsideOutput(base, relativePath);
+  }
+};
+
+export const resolveArtifacts = async (plan: GenerationPlan, baseDir: string): Promise<ResolvedArtifact[]> => {
+  const base = resolve(baseDir);
+  const artifacts = plan.artifacts.map((artifact) => {
+    const { relativePath } = artifact;
+    const absolutePath = resolve(base, relativePath);
+    const fromBase = relative(base, absolutePath);
+    if (!fromBase || escapesBase(fromBase) || win32.isAbsolute(relativePath)) throw outsideOutput(base, relativePath);
+    return { ...artifact, absolutePath, fromBase };
+  });
+  ensureNoPlanCollisions({
+    artifacts: artifacts.map((artifact) => ({ ...artifact, relativePath: artifact.fromBase })),
+  });
+  await Promise.all(artifacts.map((artifact) => checkSymbolicLinks(base, artifact)));
+  return artifacts;
+};
 
 export class GenerationEngine {
   public static async execute(plan: GenerationPlan, options: EngineOptions): Promise<GenerationManifest> {
-    ensureNoPlanCollisions(plan);
     const overwritePolicy: OverwritePolicy = options.overwrite ?? 'overwrite';
-    const absoluteArtifacts = resolveArtifacts(plan, options.baseDir);
+    const baseDir = resolve(options.baseDir);
+    const absoluteArtifacts = await resolveArtifacts(plan, baseDir);
 
     if (options.dryRun) return { created: [], skipped: [], wouldCreate: absoluteArtifacts.map((a) => a.absolutePath) };
 
@@ -65,6 +106,7 @@ export class GenerationEngine {
     };
     for (const artifact of absoluteArtifacts) {
       checkCancellation();
+      await checkSymbolicLinks(baseDir, artifact);
       let status: 'created' | 'skipped' = 'created';
       try {
         await mkdir(dirname(artifact.absolutePath), { recursive: true });

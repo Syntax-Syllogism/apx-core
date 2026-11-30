@@ -1,0 +1,57 @@
+[
+  {
+    "id": "serviceFacade",
+    "relativePath": "main/classes/services/BillingService.cls",
+    "content": "public inherited sharing class BillingService {\n  private static IBillingService service() {\n    return (IBillingService) Application.Service.newInstance(IBillingService.class);\n  }\n}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/services/BillingService.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "serviceInterface",
+    "relativePath": "main/classes/services/IBillingService.cls",
+    "content": "public interface IBillingService {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/services/IBillingService.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "serviceImpl",
+    "relativePath": "main/classes/services/BillingServiceImpl.cls",
+    "content": "public with sharing class BillingServiceImpl implements IBillingService {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/services/BillingServiceImpl.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "serviceException",
+    "relativePath": "main/classes/services/BillingServiceException.cls",
+    "content": "public class BillingServiceException extends Exception {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "main/classes/services/BillingServiceException.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "serviceUnitTest",
+    "relativePath": "test/classes/services/BillingServiceTest.cls",
+    "content": "@IsTest\nprivate class BillingServiceTest {}\n"
+  },
+  {
+    "id": "apexClassMeta",
+    "relativePath": "test/classes/services/BillingServiceTest.cls-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ApexClass xmlns=\"http://soap.sforce.com/2006/04/metadata\">\n    <apiVersion>62.0</apiVersion>\n    <status>Active</status>\n</ApexClass>"
+  },
+  {
+    "id": "serviceBinding",
+    "relativePath": "main/schema/custommetadata/applicationFactoryBindings/serviceBindings/ApplicationFactory_ServiceBinding.IBillingService.md-meta.xml",
+    "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CustomMetadata xmlns=\"http://soap.sforce.com/2006/04/metadata\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\">\n    <label>IBillingService</label>\n    <protected>false</protected>\n    <values>\n        <field>BindingInterface__c</field>\n        <value xsi:type=\"xsd:string\">IBillingService</value>\n    </values>\n    <values>\n        <field>To__c</field>\n        <value xsi:type=\"xsd:string\">BillingServiceImpl</value>\n    </values>\n</CustomMetadata>\n"
+  }
+]

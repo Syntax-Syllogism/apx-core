@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect } from 'chai';
+import sinon from 'sinon';
 import { z } from 'zod';
 import {
   ApxError,
@@ -32,6 +33,7 @@ import {
   renderGenerationPlan,
   renderGenerationResult,
   renderDeadCodeReport,
+  renderDeadCodeReportBlocks,
   describeError,
   type GenerationPreview,
   type ProgressEvent,
@@ -50,7 +52,7 @@ const failure = async (operation: Promise<unknown>, code: string): Promise<ApxEr
   }
   throw new Error(`Expected ${code}`);
 };
-const objectOptions = { sobject: 'Account', flavor: 'at4dx' };
+const objectOptions = { sobject: 'Account', flavor: 'at4dx' } as const;
 const processOptions = { sobject: 'Account', className: 'Example', order: '10.1' };
 
 describe('command use cases', () => {
@@ -368,6 +370,66 @@ describe('command use cases', () => {
     expect(stub.describeSObject.called).to.equal(false);
   });
 
+  it('rejects unsafe generation names before querying the org', async () => {
+    const stub = stubConnection();
+    for (const sobject of ['../x', 'a/b', '/absolute', 'a\\b']) {
+      await failure(
+        generateSelector.plan(stub.conn, { ...objectOptions, sobject, outputPath: root }),
+        'invalid-identifier'
+      );
+    }
+    expect(stub.describeSObject.called).to.equal(false);
+    expect(
+      generateUnitOfWork.descriptor.optionsSchema.safeParse({ ...objectOptions, bindingSequence: 'oops' }).success
+    ).to.equal(false);
+    expect(
+      generateSelector.descriptor.optionsSchema.safeParse({ ...objectOptions, apiVersion: '62.bad' }).success
+    ).to.equal(false);
+  });
+
+  it('follows binding query pages and fails closed when a page is missing', async () => {
+    const stub = stubConnection();
+    stub.query.withArgs(sinon.match(/ServiceBinding/)).resolves({
+      totalSize: 1,
+      done: false,
+      nextRecordsUrl: '/query/next',
+      records: [],
+    });
+    stub.queryMore.withArgs('/query/next').resolves({
+      totalSize: 1,
+      done: true,
+      // eslint-disable-next-line camelcase -- The binding query returns Salesforce API field names.
+      records: [{ DeveloperName: 'Config', To__c: 'Unused' }],
+    });
+    const options = dead.descriptor.optionsSchema.parse({ classes: true, destructiveManifest: true });
+    const result = await dead.run(stub.conn, options);
+    expect(result.manifest?.members).to.deep.equal([]);
+    expect(result.suppressed[0].reason).to.include('bound:');
+    stub.queryMore.withArgs('/query/next').resolves({ totalSize: 1, done: true, records: [] });
+    await failure(dead.run(stub.conn, options), 'incomplete-query');
+  });
+
+  it('retains a class with capped dependency data and reports a typed warning', async () => {
+    const stub = stubConnection();
+    stub.autoFetchQuery.withArgs(sinon.match(/MetadataComponentDependency/)).resolves({
+      done: true,
+      totalSize: 2000,
+      records: Array.from({ length: 2000 }, () => ({ MetadataComponentId: '01p1', RefMetadataComponentId: '01p1' })),
+    });
+    const options = dead.descriptor.optionsSchema.parse({ classes: true, destructiveManifest: true });
+    const result = await dead.run(stub.conn, options);
+    expect(result.incompleteDependencyTargets).to.deep.equal(['01p1']);
+    expect(result.retained[0]).to.include({ name: 'Unused', reason: 'incomplete dependency query' });
+    expect(result.manifest?.members).to.deep.equal([]);
+    const blocks = renderDeadCodeReportBlocks(result);
+    expect(blocks).to.deep.include({
+      kind: 'warning',
+      key: 'warn.incompleteDependencies',
+      text: 'Incomplete dependency data. Retained classes: Unused.',
+    });
+    expect(blocks.find(({ kind }) => kind === 'summary')?.text).to.contain('1 retained');
+  });
+
   it('runs dead analysis without writing and writes the returned manifest separately', async () => {
     const stub = stubConnection();
     const events: ProgressEvent[] = [];
@@ -389,7 +451,14 @@ describe('command use cases', () => {
     expect(await readFile(written.manifestFiles?.[1] ?? '', 'utf8')).to.equal(result.manifest?.packageXml);
     const ignored = await dead.run(stub.conn, { ...options, ignore: ['Unused'] });
     expect(ignored.manifest?.members).to.deep.equal([]);
-    expect(await writeDeadCodeManifest(ignored, root)).to.deep.equal({});
+    const stale = await writeDeadCodeManifest(ignored, root);
+    expect(stale).to.deep.equal({ staleFiles: written.manifestFiles });
+    expect(await readFile(stale.staleFiles?.[0] ?? '', 'utf8')).to.equal(result.manifest?.destructiveChangesXml);
+    expect(renderDeadCodeReportBlocks({ ...ignored, ...stale })).to.deep.include({
+      kind: 'warning',
+      key: 'warn.staleFiles',
+      text: `No manifest was written. Earlier manifest files still exist:\n${stale.staleFiles?.join('\n')}`,
+    });
     const withoutManifest = await dead.run(stub.conn, { ...options, destructiveManifest: false });
     expect(withoutManifest).not.to.have.property('manifest');
     expect(await writeDeadCodeManifest(withoutManifest, root)).to.deep.equal({});
