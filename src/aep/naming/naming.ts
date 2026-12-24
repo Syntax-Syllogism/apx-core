@@ -8,8 +8,8 @@ export const FIELD_SET_FILE_EXTENSION = '.fieldSet-meta.xml';
 export const MAX_APEX_TYPE_NAME_LENGTH = 40;
 export const MAX_CUSTOM_METADATA_RECORD_NAME_LENGTH = 40;
 
-export const APEX_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
-const METADATA_IDENTIFIER = /^[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*$/;
+export const APEX_IDENTIFIER = /^[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*$/;
+const METADATA_IDENTIFIER = APEX_IDENTIFIER;
 export const SOBJECT_IDENTIFIER =
   /^(?:[A-Za-z][A-Za-z0-9]*__)?[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*__(?:c|mdt|e)$|^[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*$/i;
 
@@ -21,8 +21,9 @@ const validateIdentifier = (value: string, kind: string, pattern: RegExp, maxLen
 };
 const apexName = (name: string): string =>
   validateIdentifier(name, 'Apex type name', APEX_IDENTIFIER, MAX_APEX_TYPE_NAME_LENGTH);
-const metadataName = (name: string): string =>
+export const validateMetadataName = (name: string): string =>
   validateIdentifier(name, 'metadata developer name', METADATA_IDENTIFIER, MAX_CUSTOM_METADATA_RECORD_NAME_LENGTH);
+const metadataName = validateMetadataName;
 export const validateSObjectName = (name: string): string =>
   validateIdentifier(name, 'SObject API name', SOBJECT_IDENTIFIER);
 
@@ -144,14 +145,6 @@ export const buildSObjectNames = ({ apiName, isCustom, prefix }: SObjectNameInpu
   const domainInterfaceClassName = `${pref}I${base}`;
   const selectorUnitTestClassName = `${selectorImplementationClassName}Test`;
   const domainUnitTestClassName = `${domainImplementationClassName}Test`;
-  [
-    selectorImplementationClassName,
-    selectorInterfaceClassName,
-    selectorUnitTestClassName,
-    domainImplementationClassName,
-    domainInterfaceClassName,
-    domainUnitTestClassName,
-  ].forEach(apexName);
   return {
     apiName,
     isCustom,

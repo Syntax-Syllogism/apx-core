@@ -26,6 +26,7 @@ const classify = (args: {
   outbound?: Array<[string, ComponentRef[]]>;
   boundClasses?: Array<[string, string]>;
   ignorePatterns?: string[];
+  incompleteDependencyTargets?: string[];
 }) =>
   classifyClasses({
     candidates: args.candidates,
@@ -33,6 +34,7 @@ const classify = (args: {
     outbound: new Map(args.outbound),
     boundClasses: new Map(args.boundClasses),
     ignorePatterns: args.ignorePatterns ?? [],
+    incompleteDependencyTargets: args.incompleteDependencyTargets,
   });
 
 describe('classifyClasses', () => {
@@ -267,5 +269,97 @@ describe('classifyClasses', () => {
     });
 
     expect(result.dead.map(({ name }) => name)).to.deep.equal(['a', 'b']);
+  });
+
+  it('disables test pairing while dependency data is incomplete', () => {
+    const base: Parameters<typeof classify>[0] = {
+      candidates: [
+        candidate('dead', 'DeadHelper'),
+        candidate('capped', 'BigUtility'),
+        candidate('test', 'SharedTest', testSymbol),
+      ],
+      inbound: [['dead', [ref('test', 'SharedTest')]]],
+      // Outbound omits the edge from SharedTest to the capped live class BigUtility.
+      outbound: [['test', [ref('dead', 'DeadHelper')]]],
+    };
+
+    const incomplete = classify({ ...base, incompleteDependencyTargets: ['capped'] });
+    expect(incomplete.dead).to.deep.equal([]);
+    expect(incomplete.testOnly).to.deep.equal([]);
+    expect(incomplete.testOfDead).to.deep.equal([]);
+    expect(incomplete.retained.map(({ id, reason }) => [id, reason])).to.deep.equal([
+      ['capped', 'incomplete dependency query'],
+      ['dead', 'a referring test must remain'],
+    ]);
+    expect(renderManifest(incomplete, '62.0', false).members).to.deep.equal([]);
+
+    const complete = classify(base);
+    expect(complete.testOnly.map(({ name }) => name)).to.deep.equal(['DeadHelper']);
+    expect(complete.testOfDead.map(({ name }) => name)).to.deep.equal(['SharedTest']);
+  });
+
+  it('suppresses classes inheriting entry points from ignored parent classes', () => {
+    const result = classify({
+      candidates: [
+        candidate('base', 'AbstractJob', plainSymbol({ interfaces: ['Database.Batchable'] })),
+        candidate('child', 'ConcreteJob', plainSymbol({ parentClass: 'AbstractJob' })),
+      ],
+      ignorePatterns: ['AbstractJob'],
+    });
+    expect(result.dead).to.deep.equal([]);
+    expect(result.suppressed).to.have.length(1);
+    expect(result.suppressed[0]).to.include({
+      name: 'ConcreteJob',
+      reason: 'extends AbstractJob: implements Database.Batchable',
+    });
+  });
+
+  it('groups independent test-only subjects sharing a test and removes them together', () => {
+    const result = classify({
+      candidates: [
+        candidate('a', 'AlphaHelper'),
+        candidate('b', 'BetaHelper'),
+        candidate('test', 'SharedHelpersTest', testSymbol),
+      ],
+      inbound: [
+        ['a', [ref('test', 'SharedHelpersTest')]],
+        ['b', [ref('test', 'SharedHelpersTest')]],
+      ],
+      outbound: [['test', [ref('a', 'AlphaHelper'), ref('b', 'BetaHelper')]]],
+    });
+    expect(result.retained).to.deep.equal([]);
+    expect(result.testOnly.map(({ name }) => name)).to.deep.equal(['AlphaHelper', 'BetaHelper']);
+    expect(result.testOfDead).to.have.length(1);
+    expect(result.testOfDead[0]).to.include({ name: 'SharedHelpersTest' });
+    expect(result.testOfDead[0].subject?.name).to.equal('AlphaHelper');
+    expect(renderManifest(result, '62.0', false).members).to.deep.equal([
+      'AlphaHelper',
+      'BetaHelper',
+      'SharedHelpersTest',
+    ]);
+  });
+
+  it('retains an entire shared-test group when any test in the group references surviving code', () => {
+    const result = classify({
+      candidates: [
+        candidate('a', 'AlphaHelper'),
+        candidate('b', 'BetaHelper'),
+        candidate('live', 'LiveService'),
+        candidate('t1', 'FirstTest', testSymbol),
+        candidate('t2', 'SecondTest', testSymbol),
+      ],
+      inbound: [
+        ['a', [ref('t1', 'FirstTest')]],
+        ['b', [ref('t1', 'FirstTest'), ref('t2', 'SecondTest')]],
+        ['live', [ref('caller', 'Controller')]],
+      ],
+      outbound: [
+        ['t1', [ref('a', 'AlphaHelper'), ref('b', 'BetaHelper')]],
+        ['t2', [ref('b', 'BetaHelper'), ref('live', 'LiveService')]],
+      ],
+    });
+    expect(result.testOnly).to.deep.equal([]);
+    expect(result.testOfDead).to.deep.equal([]);
+    expect(result.retained.map(({ name }) => name)).to.deep.equal(['AlphaHelper', 'BetaHelper']);
   });
 });

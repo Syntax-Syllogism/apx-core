@@ -1,0 +1,16 @@
+{
+  "tableDeclaration": {
+    "annotations": [],
+    "modifiers": ["public"]
+  },
+  "methods": [
+    {
+      "name": "execute",
+      "annotations": [],
+      "modifiers": ["public", "override"]
+    }
+  ],
+  "interfaces": [],
+  "parentClass": "ApxFxBatch",
+  "innerClasses": []
+}

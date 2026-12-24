@@ -34,11 +34,12 @@ const decimal = (label: string): z.ZodString =>
 const output = { outputPath: text('Output folder', { kind: 'folder' }).default(DEFAULT_OUTPUT_PATH) };
 const common = { ...output, apiVersion: decimal('API version').optional() };
 const object = { sobject: identifier('SObject API name', SOBJECT_IDENTIFIER) };
+const OPTIONAL_APEX_IDENTIFIER = /^(?:[A-Za-z](?:[A-Za-z0-9]|_(?=[A-Za-z0-9]))*)?$/;
 const flavored = {
   ...common,
   ...object,
   flavor: enumValue(['fflib', 'at4dx'], 'Framework'),
-  prefix: identifier('Prefix', /^(?:[A-Za-z][A-Za-z0-9_]*)?$/).optional(),
+  prefix: identifier('Prefix', OPTIONAL_APEX_IDENTIFIER).optional(),
 };
 const bindingSequence = decimal('Binding sequence').default('1000.0');
 
@@ -66,7 +67,7 @@ export const generateServiceOptionsSchema = z.object({
   ...common,
   serviceBasename: identifier('Service basename'),
   flavor: enumValue(['fflib', 'at4dx'], 'Framework'),
-  prefix: identifier('Prefix', /^(?:[A-Za-z][A-Za-z0-9_]*)?$/).optional(),
+  prefix: identifier('Prefix', OPTIONAL_APEX_IDENTIFIER).optional(),
 });
 export const generateSelectorMethodOptionsSchema = z.object({
   ...common,
@@ -113,7 +114,7 @@ const processSchema = (type: 'Action' | 'Criteria'): z.ZodObject<typeof processF
     if (!isWithinCustomMetadataNameLimit(name))
       ctx.addIssue({
         code: 'custom',
-        path: ['processName'],
+        path: [options.processName?.trim() ? 'processName' : 'className'],
         params: { apxCode: 'invalid-identifier' },
         message: `The generated binding developer name \`${name}\` is longer than the 40-character Salesforce limit.`,
       });

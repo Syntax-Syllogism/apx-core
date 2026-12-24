@@ -6,6 +6,7 @@ export const BINDING_SOURCES = [
   { object: 'ApplicationFactory_SelectorBinding__mdt', fields: ['To__c'] },
   { object: 'ApplicationFactory_DomainBinding__mdt', fields: ['To__c'] },
   { object: 'DomainProcessBinding__mdt', fields: ['ClassToInject__c'] },
+  { object: 'PlatformEvents_Subscription__mdt', fields: ['Consumer__c'] },
 ] as const;
 
 type BindingRecord = { DeveloperName?: string } & Record<string, string | null | undefined>;

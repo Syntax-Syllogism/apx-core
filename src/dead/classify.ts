@@ -158,16 +158,57 @@ const findTestOnly = (
     .map((id) => ({ analysis: state.byId.get(id)!, refs: liveInbound(state, id) }))
     .filter(({ refs }) => refs.length > 0 && refs.every((ref) => state.testById.get(ref.id) === true));
 
+  const candidateById = new Map(candidates.map((candidate) => [candidate.analysis.id, candidate]));
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    const root = parent.get(id) ?? id;
+    if (root === id) return id;
+    const found = find(root);
+    parent.set(id, found);
+    return found;
+  };
+  const union = (left: string, right: string): void => {
+    const rootLeft = find(left);
+    const rootRight = find(right);
+    if (rootLeft !== rootRight) parent.set(rootRight, rootLeft);
+  };
+  const testToSubjects = new Map<string, string[]>();
+  const linkTest = (testId: string, subjectId: string): void => {
+    const subjects = testToSubjects.get(testId) ?? [];
+    if (!subjects.includes(subjectId)) subjects.push(subjectId);
+    testToSubjects.set(testId, subjects);
+  };
   for (const { analysis, refs } of candidates) {
-    const tests = uniqueRefs(refs);
-    if (!canRemoveWithTests(state, planned, [analysis.id], tests)) continue;
-    testOnly.push({ analysis, tests });
-    planned.add(analysis.id);
+    parent.set(analysis.id, analysis.id);
+    for (const ref of refs) {
+      linkTest(ref.id, analysis.id);
+      for (const target of state.outbound.get(ref.id) ?? []) {
+        if (candidateById.has(target.id)) linkTest(ref.id, target.id);
+      }
+    }
   }
-  for (const { analysis, tests } of testOnly) {
-    for (const test of tests) {
-      if (state.removal.has(test.id)) continue;
-      testOfDead.set(test.id, { test: state.byId.get(test.id)!, subject: asComponentRef(analysis) });
+  for (const subjects of testToSubjects.values()) {
+    for (let index = 1; index < subjects.length; index += 1) union(subjects[0], subjects[index]);
+  }
+  const groups = new Map<string, typeof candidates>();
+  for (const candidate of candidates) {
+    const root = find(candidate.analysis.id);
+    const members = groups.get(root) ?? [];
+    members.push(candidate);
+    groups.set(root, members);
+  }
+  for (const members of groups.values()) {
+    const groupSubjectIds = members.map(({ analysis }) => analysis.id);
+    const unionTests = uniqueRefs(members.flatMap(({ refs }) => refs));
+    if (!canRemoveWithTests(state, planned, groupSubjectIds, unionTests)) continue;
+    const primarySubject = asComponentRef(members[0].analysis);
+    for (const { analysis, refs } of members) {
+      testOnly.push({ analysis, tests: uniqueRefs(refs) });
+      planned.add(analysis.id);
+    }
+    for (const test of unionTests) {
+      if (state.removal.has(test.id) || testOfDead.has(test.id)) continue;
+      testOfDead.set(test.id, { test: state.byId.get(test.id)!, subject: primarySubject });
       planned.add(test.id);
     }
   }
@@ -266,33 +307,22 @@ const appendRoundFindings = (
   }
 };
 
-export const classifyClasses = ({
-  candidates,
-  inbound,
-  outbound,
-  boundClasses,
-  ignorePatterns,
-  incompleteDependencyTargets = [],
-}: ClassificationInput): DeadCodeResult => {
-  const considered = candidates.filter((candidate) => !matchesIgnore(candidate.name, ignorePatterns));
-  const analyses: Analysis[] = considered.map((candidate) => ({
-    ...candidate,
-    isTest: isTestClass(candidate.symbolTable, candidate.name),
-    entryPoint: detectEntryPoint(candidate.symbolTable),
-    diShape: describeDiShape(candidate.symbolTable),
-  }));
-  const byId = new Map(analyses.map((analysis) => [analysis.id, analysis]));
-  const testById = new Map(analyses.map((analysis) => [analysis.id, analysis.isTest]));
-  const removal = new Set<string>();
-  const dead: DeadClassFinding[] = [];
-  const testOnly: DeadClassFinding[] = [];
-  const testOfDead: DeadClassFinding[] = [];
-  const retained: DeadClassFinding[] = [];
-  const suppressed: DeadClassFinding[] = [];
-
+const collectInitialFindings = (
+  analyses: Analysis[],
+  inbound: Map<string, ComponentRef[]>,
+  boundClasses: Map<string, string>,
+  incompleteIds: Set<string>
+): {
+  suppressedIds: Set<string>;
+  pairableTests: Set<string>;
+  retained: DeadClassFinding[];
+  suppressed: DeadClassFinding[];
+} => {
   const suppressedIds = new Set<string>();
   const pairableTests = new Set<string>();
-  const incompleteIds = new Set(incompleteDependencyTargets);
+  const retained: DeadClassFinding[] = [];
+  const suppressed: DeadClassFinding[] = [];
+  const allowTestPairing = incompleteIds.size === 0;
   for (const analysis of analyses) {
     if (incompleteIds.has(analysis.id)) {
       suppressedIds.add(analysis.id);
@@ -309,7 +339,7 @@ export const classifyClasses = ({
     const binding = boundClasses.get(analysis.name.trim().toLowerCase());
     const reason = binding ? `bound: ${binding}` : analysis.entryPoint ?? (analysis.isTest ? 'test class' : null);
     if (!reason) continue;
-    if (reason === 'test class') pairableTests.add(analysis.id);
+    if (reason === 'test class' && allowTestPairing) pairableTests.add(analysis.id);
     suppressedIds.add(analysis.id);
     suppressed.push({
       id: analysis.id,
@@ -320,6 +350,41 @@ export const classifyClasses = ({
       referrers: uniqueRefs(inbound.get(analysis.id) ?? []),
     });
   }
+  return { suppressedIds, pairableTests, retained, suppressed };
+};
+
+export const classifyClasses = ({
+  candidates,
+  inbound,
+  outbound,
+  boundClasses,
+  ignorePatterns,
+  incompleteDependencyTargets = [],
+}: ClassificationInput): DeadCodeResult => {
+  const symbolTablesByName = new Map(
+    candidates.map((candidate) => [candidate.name.trim().toLowerCase(), candidate.symbolTable])
+  );
+  const considered = candidates.filter((candidate) => !matchesIgnore(candidate.name, ignorePatterns));
+  const analyses: Analysis[] = considered.map((candidate) => ({
+    ...candidate,
+    isTest: isTestClass(candidate.symbolTable, candidate.name),
+    entryPoint: detectEntryPoint(candidate.symbolTable, symbolTablesByName),
+    diShape: describeDiShape(candidate.symbolTable),
+  }));
+  const byId = new Map(analyses.map((analysis) => [analysis.id, analysis]));
+  const testById = new Map(analyses.map((analysis) => [analysis.id, analysis.isTest]));
+  const removal = new Set<string>();
+  const dead: DeadClassFinding[] = [];
+  const testOnly: DeadClassFinding[] = [];
+  const testOfDead: DeadClassFinding[] = [];
+
+  const incompleteIds = new Set(incompleteDependencyTargets);
+  const { suppressedIds, pairableTests, retained, suppressed } = collectInitialFindings(
+    analyses,
+    inbound,
+    boundClasses,
+    incompleteIds
+  );
 
   const activeIds = analyses.filter(({ id }) => !suppressedIds.has(id)).map(({ id }) => id);
   const state: ClassificationState = {

@@ -1,5 +1,5 @@
 import type { DeadCodeResult } from '../dead/types.js';
-import { membersFor } from '../dead/destructiveManifest.js';
+import { membersFor, type RenderedDeadManifest } from '../dead/destructiveManifest.js';
 import { MAX_ROUNDS } from '../dead/classify.js';
 import { renderTable } from './table.js';
 import { deadText, formatText } from './text.js';
@@ -13,12 +13,20 @@ export type DeadReportOptions = {
 };
 export type DeadReportBlock = { kind: 'info' | 'warning' | 'table' | 'summary'; key?: string; text: string };
 
+type DeadReportManifest = Omit<RenderedDeadManifest, 'excluded'> & {
+  excluded?: RenderedDeadManifest['excluded'];
+};
+type DeadReportInput = DeadCodeResult & { manifest?: DeadReportManifest };
 type AddInfo = (key: keyof typeof deadText, ...values: Array<string | number>) => void;
 
-const appendManifestInfo = (result: DeadCodeResult, options: DeadReportOptions, info: AddInfo): void => {
+const appendManifestInfo = (result: DeadReportInput, options: DeadReportOptions, info: AddInfo): void => {
   if (result.staleFiles?.length) return;
   const manifestDir = options.manifestDir ?? result.manifestDir;
-  const count = manifestDir ? membersFor(result, options.deadOnly ?? false).length : 0;
+  const count = manifestDir
+    ? result.manifest
+      ? result.manifest.members.length
+      : membersFor(result, options.deadOnly ?? false).length
+    : 0;
   if (manifestDir && (Boolean(options.dryRun) || Boolean(result.wouldWrite)))
     info('info.dryRunManifest', count, manifestDir);
   else if (manifestDir && (Boolean(options.manifestDir) || Boolean(result.manifestFiles))) {
@@ -29,7 +37,7 @@ const appendManifestInfo = (result: DeadCodeResult, options: DeadReportOptions, 
 };
 
 export const renderDeadCodeReportBlocks = (
-  result: DeadCodeResult,
+  result: DeadReportInput,
   options: DeadReportOptions = {}
 ): DeadReportBlock[] => {
   const blocks: DeadReportBlock[] = [];
@@ -123,11 +131,23 @@ export const renderDeadCodeReportBlocks = (
     result.retained.length,
     result.suppressed.length
   );
+  const excluded = result.manifest?.excluded ?? [];
+  if (excluded.length) {
+    warn('warn.manifestExcluded', excluded.length);
+    table(
+      'EXCLUDED FROM MANIFEST',
+      ['CLASS', 'BLOCKED BY'],
+      excluded.map((entry) => ({
+        CLASS: entry.name,
+        'BLOCKED BY': entry.blockedBy.map((ref) => ref.name).join(', '),
+      }))
+    );
+  }
   appendManifestInfo(result, options, info);
   return blocks;
 };
 
-export const renderDeadCodeReport = (result: DeadCodeResult, options: DeadReportOptions = {}): string =>
+export const renderDeadCodeReport = (result: DeadReportInput, options: DeadReportOptions = {}): string =>
   renderDeadCodeReportBlocks(result, options)
     .map(({ kind, text }) => (kind === 'warning' ? `Warning: ${text}` : text))
     .join('\n');

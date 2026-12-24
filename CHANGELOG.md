@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- Added `excluded` entries (each dropped class name and its blocking referrers) to `RenderedDeadManifest` and displayed excluded classes in dead-code reports using the manifest snapshot member count when present; legacy manifest snapshots without `excluded` are treated as having no exclusions when rendering reports
+
+### Changed
+
+- Enforced single-interior-underscore validation for Apex type names and prefixes (rejecting consecutive and trailing underscores such as `Foo__Bar`, `Foo_`, and `ax_`) with `invalid-identifier` (breaking for previously accepted invalid inputs)
+
+### Fixed
+
+- Pinned the minimatch dependency override to 11.0.22
+- Resolved outstanding apx-core tech-debt findings TD-008 and TD-014 through TD-024
+
+### Security
+
+- Patched vulnerable transitive dependencies
+
 ## [0.4.1] - 2026-12-15
 
 ### Changed
@@ -15,9 +34,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.0] - 2026-11-30
 
+### Added
+
+- Exported `renderDeadCodeReportBlocks` for structured dead-code report rendering
+- Added error codes `invalid-identifier`, `path-outside-output`, `invalid-xml-value`, and `incomplete-query`
+
+### Changed
+
+- Enforced stricter Salesforce identifier and 40-character length validation across naming helpers and command option schemas, rejecting invalid inputs with `invalid-identifier` (breaking for previously accepted invalid names)
+- Rejected absolute artifact paths, output-directory traversal, and symlinks resolving outside the output directory with `path-outside-output`
+- Escaped XML substitutions in generated metadata and rejected characters forbidden by XML 1.0 with `invalid-xml-value`
+- Updated generated Apex and metadata output templates (pinned by golden fixtures under `test/fixtures/golden/`)
+- Updated dead-code analysis classification and manifest rules: expanded entry-point detection, stricter test-pairing checks, closed `deadOnly` manifest membership, incomplete dependency target retention, and stale manifest file warnings
+
 ### Fixed
 
-- Resolved 14 outstanding tech-debt findings in the shared apx engine
+- Failed with `incomplete-query` when class inventory or binding metadata queries return incomplete results instead of reporting partial data as complete
 
 ## [0.3.3] - 2026-11-29
 

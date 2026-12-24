@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { expect } from 'chai';
 import { isApxError } from '../../src/errors.js';
 import {
+  renderManifest,
   writeDestructiveManifest,
   renderDestructiveChanges,
   renderEmptyPackage,
@@ -127,5 +128,121 @@ describe('writeDestructiveManifest', () => {
     expect(manifest.wouldWrite).to.have.length(2);
     expect(manifest.manifestFiles).to.equal(undefined);
     await rm(outputBase, { recursive: true, force: true });
+  });
+
+  it('records excluded dead-only members with their blocking referrers', () => {
+    const findings = result();
+    findings.dead = [
+      {
+        id: '10',
+        name: 'BlockedDead',
+        bucket: 'dead',
+        round: 2,
+        reason: 'no inbound references',
+        referrers: [{ id: '2', name: 'WeatherService', type: 'ApexClass' }],
+        inboundReferrers: [{ id: '2', name: 'WeatherService', type: 'ApexClass' }],
+      },
+      {
+        id: '11',
+        name: 'CascadedDead',
+        bucket: 'dead',
+        round: 3,
+        reason: 'no inbound references',
+        referrers: [{ id: '10', name: 'BlockedDead', type: 'ApexClass' }],
+        inboundReferrers: [{ id: '10', name: 'BlockedDead', type: 'ApexClass' }],
+      },
+      { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
+    ];
+    const manifest = renderManifest(findings, '62.0', true);
+    expect(manifest.members).to.deep.equal(['OldHelper']);
+    expect(manifest.excluded).to.deep.equal([
+      { name: 'BlockedDead', blockedBy: [{ id: '2', name: 'WeatherService', type: 'ApexClass' }] },
+      { name: 'CascadedDead', blockedBy: [{ id: '10', name: 'BlockedDead', type: 'ApexClass' }] },
+    ]);
+  });
+
+  it('computes blocked-by referrers from the final member set independent of input order', () => {
+    const cyclic = (order: Array<'A' | 'B'>) => {
+      const findings = result();
+      const byName = new Map([
+        [
+          'A',
+          {
+            id: '20',
+            name: 'A',
+            bucket: 'dead' as const,
+            round: 1,
+            reason: 'no inbound references',
+            referrers: [],
+            inboundReferrers: [
+              { id: '21', name: 'B', type: 'ApexClass' },
+              { id: '4', name: 'Retained', type: 'ApexClass' },
+            ],
+          },
+        ],
+        [
+          'B',
+          {
+            id: '21',
+            name: 'B',
+            bucket: 'dead' as const,
+            round: 1,
+            reason: 'no inbound references',
+            referrers: [],
+            inboundReferrers: [
+              { id: '20', name: 'A', type: 'ApexClass' },
+              { id: '4', name: 'Retained', type: 'ApexClass' },
+            ],
+          },
+        ],
+      ]);
+      findings.dead = order.map((name) => byName.get(name)!);
+      return renderManifest(findings, '62.0', true);
+    };
+    const expected = [
+      {
+        name: 'A',
+        blockedBy: [
+          { id: '21', name: 'B', type: 'ApexClass' },
+          { id: '4', name: 'Retained', type: 'ApexClass' },
+        ],
+      },
+      {
+        name: 'B',
+        blockedBy: [
+          { id: '20', name: 'A', type: 'ApexClass' },
+          { id: '4', name: 'Retained', type: 'ApexClass' },
+        ],
+      },
+    ];
+    for (const order of [
+      ['A', 'B'],
+      ['B', 'A'],
+    ] as const) {
+      const manifest = cyclic([...order]);
+      expect(manifest.members).to.deep.equal([]);
+      expect(manifest.excluded).to.deep.equal(expected);
+    }
+  });
+
+  it('records excluded members with their blocking referrers in a regular manifest', () => {
+    const findings = result();
+    findings.dead = [
+      {
+        id: '10',
+        name: 'BlockedDead',
+        bucket: 'dead',
+        round: 2,
+        reason: 'no inbound references',
+        referrers: [{ id: '4', name: 'Retained', type: 'ApexClass' }],
+        inboundReferrers: [{ id: '4', name: 'Retained', type: 'ApexClass' }],
+      },
+      { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
+    ];
+    const manifest = renderManifest(findings, '62.0', false);
+    expect(manifest.members).to.deep.equal(['OldHelper', 'WeatherService', 'WeatherServiceTest']);
+    expect(manifest.excluded).to.deep.equal([
+      { name: 'BlockedDead', blockedBy: [{ id: '4', name: 'Retained', type: 'ApexClass' }] },
+    ]);
   });
 });

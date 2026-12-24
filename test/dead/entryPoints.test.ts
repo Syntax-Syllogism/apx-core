@@ -42,10 +42,48 @@ describe('entry-point heuristics', () => {
     });
   }
 
-  it('recognizes qualified and unqualified platform iterator names', () => {
-    for (const iface of ['System.Iterator<Account>', 'Iterator<Account>']) {
+  it('recognizes qualified and unqualified platform iterator and install handler names', () => {
+    for (const iface of [
+      'System.Iterator<Account>',
+      'Iterator<Account>',
+      'Database.InstallHandler',
+      'InstallHandler',
+    ]) {
       expect(detectEntryPoint(symbol({ interfaces: [iface] }))).to.equal(`implements ${iface}`);
     }
+  });
+
+  it('detects inherited entry points through parentClass chains and guards missing parents and cycles', () => {
+    const baseBatch = captured('Batch');
+    const concreteBatch = captured('ConcreteBatch');
+    const middle = symbol({ parentClass: 'AbstractSchedulable' });
+    const abstractSchedulable = symbol({ interfaces: ['Schedulable'] });
+    const grandChild = symbol({ parentClass: 'MiddleJob' });
+    const cycleA = symbol({ parentClass: 'CycleB' });
+    const cycleB = symbol({ parentClass: 'CycleA' });
+    const missingParent = symbol({ parentClass: 'MissingBase' });
+    const ownEntryChild = symbol({
+      parentClass: 'ApxFxBatch',
+      tableDeclaration: { annotations: [{ name: 'RestResource' }], modifiers: [] },
+    });
+    const lookup = new Map<string, SymbolTable | null>([
+      ['apxfxbatch', baseBatch],
+      ['apxfxconcretebatch', concreteBatch],
+      ['abstractschedulable', abstractSchedulable],
+      ['middlejob', middle],
+      ['grandchildjob', grandChild],
+      ['cyclea', cycleA],
+      ['cycleb', cycleB],
+      ['missingparent', missingParent],
+    ]);
+
+    expect(detectEntryPoint(concreteBatch, lookup)).to.equal('extends ApxFxBatch: implements Database.Batchable');
+    expect(detectEntryPoint(grandChild, lookup)).to.equal(
+      'extends MiddleJob -> AbstractSchedulable: implements Schedulable'
+    );
+    expect(detectEntryPoint(cycleA, lookup)).to.equal(null);
+    expect(detectEntryPoint(missingParent, lookup)).to.equal(null);
+    expect(detectEntryPoint(ownEntryChild, lookup)).to.equal('@RestResource');
   });
 
   it('recognizes annotations, interfaces, modifiers, and inner classes', () => {

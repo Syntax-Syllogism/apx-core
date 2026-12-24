@@ -31,6 +31,12 @@ describe('scanBindings', () => {
         return { done: true, totalSize: 1, records: [{ DeveloperName: 'Accounts', To__c: 'AccountsSelector' }] };
       if (soql.includes('DomainBinding'))
         return { done: true, totalSize: 1, records: [{ DeveloperName: 'Accounts', To__c: null }] };
+      if (soql.includes('PlatformEvents_Subscription'))
+        return {
+          done: true,
+          totalSize: 1,
+          records: [{ DeveloperName: 'OrderCreated', Consumer__c: 'OrderCreatedConsumer' }],
+        };
       return {
         done: true,
         totalSize: 1,
@@ -40,10 +46,12 @@ describe('scanBindings', () => {
 
     const result = await scanBindings(connection(query));
 
-    expect(query.callCount).to.equal(4);
+    expect(query.callCount).to.equal(5);
     expect(result.boundClasses.get('accountserviceimpl')).to.include('IAccountService');
     expect(result.boundClasses.get('iaccountservice')).to.include('IAccountService');
     expect(result.boundClasses.get('criteriaclass')).to.include('Fish10Criteria');
+    expect(result.boundClasses.get('ordercreatedconsumer')).to.equal('PlatformEvents_Subscription.OrderCreated');
+    expect(result.boundClasses.has('unboundconsumer')).to.equal(false);
     expect(result.reports).to.deep.equal(
       BINDING_SOURCES.map(({ object }) => ({
         object,

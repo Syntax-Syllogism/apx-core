@@ -11,6 +11,7 @@ import {
   type SObjectNames,
   triggerFilename,
   triggerMetadataFilename,
+  validateMetadataName,
 } from '../naming/naming.js';
 import { PathResolver } from '../paths/paths.js';
 import { render } from '../templates/registry.js';
@@ -72,6 +73,7 @@ export const buildSelectorPlan = (args: {
   ];
 
   if (args.includeBinding) {
+    validateMetadataName(names.applicationFactoryLabel);
     artifacts.push(
       artifact(
         'selectorBinding',
@@ -153,6 +155,7 @@ export const buildDomainPlan = (args: {
   ];
 
   if (args.includeBinding) {
+    validateMetadataName(names.applicationFactoryLabel);
     artifacts.push(
       artifact(
         'domainBinding',
@@ -268,6 +271,7 @@ export const buildUnitOfWorkPlan = (args: {
   bindingSequenceValue: string;
 }): GenerationPlan => {
   if (args.flavor !== 'at4dx') return { artifacts: [] };
+  validateMetadataName(args.names.applicationFactoryLabel);
   return {
     artifacts: [
       artifact(

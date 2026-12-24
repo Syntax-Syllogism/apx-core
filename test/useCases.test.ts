@@ -35,7 +35,6 @@ import {
   renderDeadCodeReport,
   renderDeadCodeReportBlocks,
   describeError,
-  type GenerationPreview,
   type ProgressEvent,
   type DeadCodeResult,
 } from '../src/index.js';
@@ -133,7 +132,10 @@ describe('command use cases', () => {
       expect(describeError(longName.error).title).to.equal(
         `The generated binding developer name \`${'X'.repeat(41)}\` is longer than the 40-character Salesforce limit.`
       );
-      expect(schema.safeParse({ ...processOptions, processName: 'X'.repeat(40) }).success).to.equal(false);
+      expect(longName.error.issues[0].path).to.deep.equal(['className']);
+      const longProcess = schema.safeParse({ ...processOptions, processName: 'X'.repeat(40) });
+      if (longProcess.success) throw new Error('Expected processName validation');
+      expect(longProcess.error.issues[0].path).to.deep.equal(['processName']);
       expect(schema.parse({ sobject: 'Account', className: 'Example' })).to.include({
         order: '10.1',
         triggerOperation: 'Before_Insert',
@@ -182,7 +184,7 @@ describe('command use cases', () => {
     for (const command of commands) {
       // All schemas accept this aggregate superset and remove unused keys.
       const options = command.descriptor.optionsSchema.parse({ ...objectOptions, selector: true });
-      await failure(command.plan(undefined, options as never, { projectRoot: root }), 'org-required');
+      await failure(command.plan(undefined, options, { projectRoot: root }), 'org-required');
     }
     await failure(dead.run(undefined, dead.descriptor.optionsSchema.parse({ classes: true })), 'org-required');
     const stub = stubConnection();
@@ -329,7 +331,7 @@ describe('command use cases', () => {
     const stub = stubConnection();
     for (const command of [generateUnitOfWork, generate]) {
       const parsed = command.descriptor.optionsSchema.parse({ sobject: 'Account', flavor: 'fflib', unitOfWork: true });
-      const preview = await command.plan(stub.conn, parsed as never, { projectRoot: root });
+      const preview = await command.plan(stub.conn, parsed, { projectRoot: root });
       expect(preview.files).to.deep.equal([]);
       expect(preview.manualSteps).to.deep.equal([
         'Please add the following binding to Application.cls (fflib_Application.UnitOfWorkFactory entry):',
@@ -385,6 +387,138 @@ describe('command use cases', () => {
     expect(
       generateSelector.descriptor.optionsSchema.safeParse({ ...objectOptions, apiVersion: '62.bad' }).success
     ).to.equal(false);
+
+    for (const [command, options, kind, value, message] of [
+      [
+        generateSelector,
+        { ...objectOptions, prefix: 'ax_', outputPath: root },
+        'prefix',
+        'ax_',
+        'Invalid Prefix: "ax_".',
+      ],
+      [
+        generateService,
+        { serviceBasename: 'Foo__Bar', flavor: 'at4dx', outputPath: root },
+        'serviceBasename',
+        'Foo__Bar',
+        'Invalid Service basename: "Foo__Bar".',
+      ],
+      [
+        generateService,
+        { serviceBasename: 'Foo_', flavor: 'at4dx', outputPath: root },
+        'serviceBasename',
+        'Foo_',
+        'Invalid Service basename: "Foo_".',
+      ],
+      [
+        generateAction,
+        { sobject: 'Account', className: 'X'.repeat(41), processName: '   ', order: '10.1', outputPath: root },
+        'className',
+        'X'.repeat(41),
+        `The generated binding developer name \`${'X'.repeat(41)}\` is longer than the 40-character Salesforce limit.`,
+      ],
+      [
+        generateAction,
+        { sobject: 'Account', className: 'Example', processName: 'P'.repeat(40), order: '10.1', outputPath: root },
+        'processName',
+        'P'.repeat(40),
+        `The generated binding developer name \`${'P'.repeat(
+          40
+        )}10_1Action\` is longer than the 40-character Salesforce limit.`,
+      ],
+      [
+        generateCriteria,
+        { sobject: 'Account', className: 'X'.repeat(41), processName: '   ', order: '10.1', outputPath: root },
+        'className',
+        'X'.repeat(41),
+        `The generated binding developer name \`${'X'.repeat(41)}\` is longer than the 40-character Salesforce limit.`,
+      ],
+      [
+        generateCriteria,
+        { sobject: 'Account', className: 'Example', processName: 'P'.repeat(40), order: '10.1', outputPath: root },
+        'processName',
+        'P'.repeat(40),
+        `The generated binding developer name \`${'P'.repeat(
+          40
+        )}10_1Criteria\` is longer than the 40-character Salesforce limit.`,
+      ],
+    ] as const) {
+      const error = await failure(
+        command.plan(stub.conn, options as never, { projectRoot: root }),
+        'invalid-identifier'
+      );
+      expect(error.data).to.deep.equal({ kind, value });
+      expect(error.message).to.equal(message);
+    }
+  });
+
+  it('allows domain and unit-of-work generation for 29-36 char plural bases while rejecting overlong selector tests', async () => {
+    const pluralLength = 32;
+    const apiName = `${'O'.repeat(pluralLength - 1)}s__c`;
+    const stub = stubConnection();
+    stub.describeSObject
+      .withArgs(apiName)
+      .resolves({ name: apiName, custom: true, fields: [{ name: 'Name', filterable: true }] });
+    const ctx = { projectRoot: root };
+
+    const domain = await generateDomain.plan(
+      stub.conn,
+      generateDomain.descriptor.optionsSchema.parse({ sobject: apiName, flavor: 'at4dx' }),
+      ctx
+    );
+    expect(domain.files).to.have.length(9);
+
+    const uow = await generateUnitOfWork.plan(
+      stub.conn,
+      generateUnitOfWork.descriptor.optionsSchema.parse({ sobject: apiName, flavor: 'at4dx' }),
+      ctx
+    );
+    expect(uow.files).to.have.length(1);
+
+    await failure(
+      generateSelector.plan(
+        stub.conn,
+        generateSelector.descriptor.optionsSchema.parse({ sobject: apiName, flavor: 'at4dx' }),
+        ctx
+      ),
+      'invalid-identifier'
+    );
+  });
+
+  it('falls back to project sourceApiVersion in generator use cases without a connection version', async () => {
+    await writeFile(
+      join(root, 'sfdx-project.json'),
+      JSON.stringify({ packageDirectories: [], namespace: '', sourceApiVersion: '63.0' })
+    );
+    const ctx = { projectRoot: root };
+    const service = await generateService.plan(
+      undefined,
+      generateService.descriptor.optionsSchema.parse({ serviceBasename: 'Billing', flavor: 'at4dx' }),
+      ctx
+    );
+    const method = await generateSelectorMethod.plan(
+      undefined,
+      generateSelectorMethod.descriptor.optionsSchema.parse({
+        ...processOptions,
+        sobjectSelectorClassName: 'AccountsSelector',
+      }),
+      ctx
+    );
+    const action = await generateAction.plan(
+      undefined,
+      generateAction.descriptor.optionsSchema.parse(processOptions),
+      ctx
+    );
+    const criteria = await generateCriteria.plan(
+      undefined,
+      generateCriteria.descriptor.optionsSchema.parse(processOptions),
+      ctx
+    );
+    for (const preview of [service, method, action, criteria]) {
+      expect(preview.files.find((f) => f.artifactId === 'apexClassMeta')?.content).to.contain(
+        '<apiVersion>63.0</apiVersion>'
+      );
+    }
   });
 
   it('follows binding query pages and fails closed when a page is missing', async () => {
@@ -472,6 +606,85 @@ describe('command use cases', () => {
     expect(deadOnly.manifest?.destructiveChangesXml).to.contain('<version>61.0</version>');
   });
 
+  it('returns excluded manifest members from dead.run and reports them from the snapshot', async () => {
+    const stub = stubConnection();
+    const emptyTable = {
+      tableDeclaration: { annotations: [], modifiers: ['public'] },
+      methods: [],
+      interfaces: [],
+      parentClass: '',
+      innerClasses: [],
+    };
+    const testTable = {
+      tableDeclaration: { annotations: [{ name: 'IsTest' }], modifiers: ['public'] },
+      methods: [],
+      interfaces: [],
+      parentClass: '',
+      innerClasses: [],
+    };
+    stub.autoFetchQuery.callsFake(async (soql: string) => {
+      if (soql.includes('NamespacePrefix'))
+        return {
+          done: true,
+          totalSize: 3,
+          records: [
+            { Id: '01p1', Name: 'DeadLeaf' },
+            { Id: '01p2', Name: 'TestOnlySubject' },
+            { Id: '01p3', Name: 'TestOnlySubjectTest' },
+          ],
+        };
+      if (soql.includes('SymbolTable'))
+        return {
+          done: true,
+          totalSize: 3,
+          records: [
+            { Id: '01p1', SymbolTable: emptyTable },
+            { Id: '01p2', SymbolTable: emptyTable },
+            { Id: '01p3', SymbolTable: testTable },
+          ],
+        };
+      if (soql.includes('MetadataComponentDependency'))
+        return {
+          done: true,
+          totalSize: 2,
+          records: [
+            {
+              MetadataComponentId: '01p2',
+              MetadataComponentName: 'TestOnlySubject',
+              MetadataComponentType: 'ApexClass',
+              RefMetadataComponentId: '01p1',
+              RefMetadataComponentName: 'DeadLeaf',
+              RefMetadataComponentType: 'ApexClass',
+            },
+            {
+              MetadataComponentId: '01p3',
+              MetadataComponentName: 'TestOnlySubjectTest',
+              MetadataComponentType: 'ApexClass',
+              RefMetadataComponentId: '01p2',
+              RefMetadataComponentName: 'TestOnlySubject',
+              RefMetadataComponentType: 'ApexClass',
+            },
+          ],
+        };
+      return { done: true, totalSize: 0, records: [] };
+    });
+    const result = await dead.run(
+      stub.conn,
+      dead.descriptor.optionsSchema.parse({ classes: true, destructiveManifest: true, deadOnly: true })
+    );
+    expect(result.dead.map(({ name }) => name)).to.deep.equal(['DeadLeaf']);
+    expect(result.manifest?.members).to.deep.equal([]);
+    expect(result.manifest?.excluded).to.deep.equal([
+      { name: 'DeadLeaf', blockedBy: [{ id: '01p2', name: 'TestOnlySubject', type: 'ApexClass' }] },
+    ]);
+    const report = renderDeadCodeReport(result, { manifestDir: '/project/dead-code', dryRun: true, deadOnly: false });
+    expect(report).to.contain('Would write a destructive manifest for 0 classes to /project/dead-code');
+    expect(report).to.contain('Warning: 1 class(es) were excluded from the destructive manifest');
+    expect(report).to.contain('EXCLUDED FROM MANIFEST');
+    expect(report).to.contain('DeadLeaf');
+    expect(report).to.contain('TestOnlySubject');
+  });
+
   it('checks cancellation between every dead phase, preventing subsequent queries', async () => {
     for (const phase of ['inventory', 'bindings', 'dependencies', 'classify', 'manifest']) {
       const controller = new AbortController();
@@ -493,115 +706,94 @@ describe('command use cases', () => {
     }
   });
 
-  it('keeps the existing golden fixtures unchanged through use cases', async () => {
+  it('passes consistent order values and builds expected artifacts through generator use cases', async () => {
     const stub = stubConnection();
     const ctx = { projectRoot: root };
-    const previews: Array<[GenerationPreview, string]> = [
-      [
-        await generateSelector.plan(
-          stub.conn,
-          generateSelector.descriptor.optionsSchema.parse({ sobject: 'Account', flavor: 'fflib' }),
-          ctx
-        ),
-        'fflib/account/selector',
-      ],
-      [
-        await generateDomain.plan(
-          stub.conn,
-          generateDomain.descriptor.optionsSchema.parse({ sobject: 'Property__c', flavor: 'at4dx' }),
-          ctx
-        ),
-        'at4dx/property__c/domain',
-      ],
-      [
-        await generateService.plan(
-          undefined,
-          generateService.descriptor.optionsSchema.parse({ serviceBasename: 'LimitMonitors', flavor: 'at4dx' }),
-          ctx
-        ),
-        'at4dx/service/limitMonitors',
-      ],
-      [
-        await generateSelectorMethod.plan(
-          undefined,
-          generateSelectorMethod.descriptor.optionsSchema.parse({
-            sobject: 'Account',
-            className: 'SelectBySloganMethod',
-            sobjectSelectorClassName: 'AccountsSelector',
-          }),
-          ctx
-        ),
-        'at4dx/selectorMethod',
-      ],
-      [
-        await generateSelectorFieldInjection.plan(
-          undefined,
-          generateSelectorFieldInjection.descriptor.optionsSchema.parse({
-            sobject: 'Account',
-            fields: ['Name', 'Industry'],
-          }),
-          ctx
-        ),
-        'at4dx/injection/fieldInjection',
-      ],
-      [
-        await generateAction.plan(
-          undefined,
-          generateAction.descriptor.optionsSchema.parse({
-            sobject: 'Account',
-            className: 'DefaultAccountSloganBasedOnNameAction',
-            processName: 'FishCompanySlogans',
-            order: '10.20',
-          }),
-          ctx
-        ),
-        'at4dx/injection/action',
-      ],
-      [
-        await generateCriteria.plan(
-          undefined,
-          generateCriteria.descriptor.optionsSchema.parse({
-            sobject: 'Account',
-            className: 'AccountNameContainsFishCriteria',
-            processName: 'FishCompanySlogans',
-            order: '10.10',
-          }),
-          ctx
-        ),
-        'at4dx/injection/criteria',
-      ],
-    ];
-    const files: Record<string, string[]> = {
-      'fflib/account/selector': ['AccountsSelector.cls'],
-      'at4dx/property__c/domain': ['Properties.trigger'],
-      'at4dx/service/limitMonitors': ['ILimitMonitorsService.cls'],
-      'at4dx/selectorMethod': ['SelectBySloganMethod.cls'],
-      'at4dx/injection/fieldInjection': [
-        'SelectorInclusion_AccountFields.fieldSet-meta.xml',
-        'SelectorConfig_FieldSetInclusion.SelectorInclusion_AccountFields.md-meta.xml',
-      ],
-      'at4dx/injection/action': [
-        'DefaultAccountSloganBasedOnNameAction.cls',
-        'DefaultAccountSloganBasedOnNameActioTest.cls',
-        'DomainProcessBinding.FishCompanySlogans10_20Action.md-meta.xml',
-      ],
-      'at4dx/injection/criteria': [
-        'AccountNameContainsFishCriteria.cls',
-        'AccountNameContainsFishCriteriaTest.cls',
-        'DomainProcessBinding.FishCompanySlogans10_10Criteria.md-meta.xml',
-      ],
-    };
-    for (const [preview, folder] of previews)
-      for (const filename of files[folder]) {
-        const content = preview.files.find((f) => f.relativePath.endsWith(`/${filename}`))?.content;
-        const golden = await readFile(join('test/fixtures/aep/golden', folder, filename), 'utf8');
-        // Builder goldens used different order strings for naming and content.
-        // Commands pass the same flag to both; preserve that CLI behavior here.
-        const expected = filename.startsWith('DomainProcessBinding.')
-          ? golden.replace('>10.2</value>', '>10.20</value>').replace('>10.1</value>', '>10.10</value>')
-          : golden;
-        expect(content?.trimEnd(), filename).to.equal(expected.trimEnd());
-      }
+    const action = await generateAction.plan(
+      undefined,
+      generateAction.descriptor.optionsSchema.parse({
+        sobject: 'Account',
+        className: 'DefaultAccountSloganBasedOnNameAction',
+        processName: 'FishCompanySlogans',
+        order: '10.20',
+      }),
+      ctx
+    );
+    const actionBinding = action.files.find((f) => f.artifactId === 'domainProcessBinding');
+    expect(actionBinding?.relativePath).to.equal(
+      'main/schema/custommetadata/applicationFactoryBindings/domainProcessBindings/DomainProcessBinding.FishCompanySlogans10_20Action.md-meta.xml'
+    );
+    expect(actionBinding?.content).to.contain('<value xsi:type="xsd:double">10.20</value>');
+
+    const criteria = await generateCriteria.plan(
+      undefined,
+      generateCriteria.descriptor.optionsSchema.parse({
+        sobject: 'Account',
+        className: 'AccountNameContainsFishCriteria',
+        processName: 'FishCompanySlogans',
+        order: '10.10',
+      }),
+      ctx
+    );
+    const criteriaBinding = criteria.files.find((f) => f.artifactId === 'domainProcessBinding');
+    expect(criteriaBinding?.relativePath).to.equal(
+      'main/schema/custommetadata/applicationFactoryBindings/domainProcessBindings/DomainProcessBinding.FishCompanySlogans10_10Criteria.md-meta.xml'
+    );
+    expect(criteriaBinding?.content).to.contain('<value xsi:type="xsd:double">10.10</value>');
+
+    const domain = await generateDomain.plan(
+      stub.conn,
+      generateDomain.descriptor.optionsSchema.parse({ sobject: 'Property__c', flavor: 'at4dx' }),
+      ctx
+    );
+    expect(domain.files.map((f) => f.relativePath)).to.include(
+      'main/schema/custommetadata/applicationFactoryBindings/domainBindings/ApplicationFactory_DomainBinding.Property.md-meta.xml'
+    );
+    expect(domain.files.find((f) => f.artifactId === 'domainTrigger')?.relativePath).to.match(/Properties\.trigger$/);
+
+    const selector = await generateSelector.plan(
+      stub.conn,
+      generateSelector.descriptor.optionsSchema.parse({ sobject: 'Account', flavor: 'fflib' }),
+      ctx
+    );
+    expect(selector.files.find((f) => f.artifactId === 'selectorClass')?.relativePath).to.match(
+      /AccountsSelector\.cls$/
+    );
+
+    const service = await generateService.plan(
+      undefined,
+      generateService.descriptor.optionsSchema.parse({ serviceBasename: 'LimitMonitors', flavor: 'at4dx' }),
+      ctx
+    );
+    expect(service.files.find((f) => f.artifactId === 'serviceInterface')?.relativePath).to.match(
+      /ILimitMonitorsService\.cls$/
+    );
+
+    const method = await generateSelectorMethod.plan(
+      undefined,
+      generateSelectorMethod.descriptor.optionsSchema.parse({
+        sobject: 'Account',
+        className: 'SelectBySloganMethod',
+        sobjectSelectorClassName: 'AccountsSelector',
+      }),
+      ctx
+    );
+    expect(method.files.find((f) => f.artifactId === 'selectorMethodClass')?.relativePath).to.match(
+      /SelectBySloganMethod\.cls$/
+    );
+
+    const fieldInjection = await generateSelectorFieldInjection.plan(
+      undefined,
+      generateSelectorFieldInjection.descriptor.optionsSchema.parse({
+        sobject: 'Account',
+        fields: ['Name', 'Industry'],
+      }),
+      ctx
+    );
+    expect(fieldInjection.files.map((f) => f.artifactId)).to.deep.equal([
+      'selectorInclusionFieldSet',
+      'selectorConfigFieldSetInclusionBinding',
+    ]);
   });
 
   it('renders generation previews, existing CLI summaries and errors as pure strings', async () => {

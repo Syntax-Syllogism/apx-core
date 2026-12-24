@@ -25,6 +25,8 @@ export const deadText = {
   'warn.missingSymbolTable':
     '%s classes have no symbol table (never compiled); entry-point detection was skipped for\nthem and they were classified on naming convention alone.',
   'warn.incompleteDependencies': 'Incomplete dependency data. Retained classes: %s.',
+  'warn.manifestExcluded':
+    '%s class(es) were excluded from the destructive manifest because they are still\nreferenced outside it.',
   'warn.staleFiles': 'No manifest was written. Earlier manifest files still exist:\n%s',
   'warn.maxRounds': 'Cascade stopped at the %s-round safety limit. Results may be incomplete; please report\nthis.',
 };

@@ -66,8 +66,17 @@ describe('AEP support', () => {
   it('uses the connection version without an explicit flag', async () => {
     expect(await resolveApiVersion({ conn: { getApiVersion: () => '62.0' } })).to.equal('62.0');
   });
-  it('uses 60.0 without a connection even if a project is supplied', async () => {
+  it('resolves the project sourceApiVersion before falling back to 60.0', async () => {
     expect(await resolveApiVersion({ projectRoot: root })).to.equal('60.0');
+    await writeFile(
+      join(root, 'sfdx-project.json'),
+      JSON.stringify({ packageDirectories: [], namespace: '', sourceApiVersion: '63.0' })
+    );
+    expect(await resolveApiVersion({ projectRoot: root })).to.equal('63.0');
+    expect(await resolveApiVersion({ conn: { getApiVersion: () => '62.0' }, projectRoot: root })).to.equal('62.0');
+    expect(
+      await resolveApiVersion({ explicit: '61.0', conn: { getApiVersion: () => '62.0' }, projectRoot: root })
+    ).to.equal('61.0');
     expect(await resolveApiVersion({ explicit: '61.0' })).to.equal('61.0');
   });
   it('describes through the supplied connection', async () => {

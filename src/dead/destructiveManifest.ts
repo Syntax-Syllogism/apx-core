@@ -2,7 +2,7 @@ import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ApxError } from '../errors.js';
 import { escapeXml } from '../xml.js';
-import type { DeadClassFinding, DeadCodeResult } from './types.js';
+import type { ComponentRef, DeadClassFinding, DeadCodeResult } from './types.js';
 
 export type ManifestOptions = {
   outputBase: string;
@@ -18,21 +18,43 @@ export type ManifestResult = {
   staleFiles?: string[];
 };
 
-export const membersFor = (result: DeadCodeResult, deadOnly: boolean): DeadClassFinding[] => {
+export type ExcludedManifestMember = {
+  name: string;
+  blockedBy: ComponentRef[];
+};
+
+const selectManifestMembers = (
+  result: DeadCodeResult,
+  deadOnly: boolean
+): { members: DeadClassFinding[]; excluded: ExcludedManifestMember[] } => {
   const findings = deadOnly ? result.dead : [...result.dead, ...result.testOnly, ...result.testOfDead];
   const byId = new Map(findings.map((finding) => [finding.id, finding]));
   let changed: boolean;
   do {
     changed = false;
     for (const [id, finding] of byId) {
-      if ((finding.inboundReferrers ?? finding.referrers).some((ref) => !byId.has(ref.id))) {
+      const refs = finding.inboundReferrers ?? finding.referrers;
+      if (refs.some((ref) => !byId.has(ref.id))) {
         byId.delete(id);
         changed = true;
       }
     }
   } while (changed);
-  return [...byId.values()].sort((left, right) => left.name.localeCompare(right.name));
+  const excluded: ExcludedManifestMember[] = findings
+    .filter((finding) => !byId.has(finding.id))
+    .map((finding) => ({
+      name: finding.name,
+      blockedBy: (finding.inboundReferrers ?? finding.referrers).filter((ref) => !byId.has(ref.id)),
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  return {
+    members: [...byId.values()].sort((left, right) => left.name.localeCompare(right.name)),
+    excluded,
+  };
 };
+
+export const membersFor = (result: DeadCodeResult, deadOnly: boolean): DeadClassFinding[] =>
+  selectManifestMembers(result, deadOnly).members;
 
 export const renderDestructiveChanges = (
   members: string[],
@@ -63,7 +85,12 @@ export const writeDestructiveManifest = async (
     options.dryRun
   );
 
-export type RenderedDeadManifest = { destructiveChangesXml: string; packageXml: string; members: string[] };
+export type RenderedDeadManifest = {
+  destructiveChangesXml: string;
+  packageXml: string;
+  members: string[];
+  excluded: ExcludedManifestMember[];
+};
 
 export const renderManifest = (result: DeadCodeResult, apiVersion: string, deadOnly: boolean): RenderedDeadManifest => {
   if (!deadOnly) {
@@ -76,9 +103,11 @@ export const renderManifest = (result: DeadCodeResult, apiVersion: string, deadO
       }
     }
   }
-  const members = membersFor(result, deadOnly).map(({ name }) => name);
+  const selection = selectManifestMembers(result, deadOnly);
+  const members = selection.members.map(({ name }) => name);
   return {
     members,
+    excluded: selection.excluded,
     destructiveChangesXml: renderDestructiveChanges(members, apiVersion),
     packageXml: renderEmptyPackage(apiVersion),
   };

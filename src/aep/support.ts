@@ -26,9 +26,16 @@ export const resolveProjectApiVersion = async (projectRoot?: string): Promise<st
 
 export type ApiVersionOptions = { conn?: Pick<Connection, 'getApiVersion'>; explicit?: string; projectRoot?: string };
 
-/** Preserve CLI precedence: explicit flag, connection version, then the default. */
-export const resolveApiVersion = ({ conn, explicit }: ApiVersionOptions): Promise<string> =>
-  Promise.resolve(explicit ? explicit : conn ? conn.getApiVersion() : DEFAULT_API_VERSION);
+/** Preserve precedence: explicit option, connection version, project sourceApiVersion, then the default. */
+export const resolveApiVersion = async ({ conn, explicit, projectRoot }: ApiVersionOptions): Promise<string> => {
+  if (explicit) return explicit;
+  if (conn) return conn.getApiVersion();
+  if (projectRoot) {
+    const projectVersion = await resolveProjectApiVersion(projectRoot);
+    if (projectVersion) return projectVersion;
+  }
+  return DEFAULT_API_VERSION;
+};
 
 export const describeTarget = async (
   conn: Pick<Connection, 'describeSObject'>,

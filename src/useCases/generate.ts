@@ -104,7 +104,7 @@ const objectInputs = async (
     view,
     names: buildSObjectNames({ apiName: view.apiName, isCustom: view.isCustom, prefix: options.prefix }),
     flavor: options.flavor,
-    apiVersion: await resolveApiVersion({ conn, explicit: options.apiVersion }),
+    apiVersion: await resolveApiVersion({ conn, explicit: options.apiVersion, projectRoot: ctx?.projectRoot }),
     paths: new PathResolver(),
     includeBinding: options.flavor === 'at4dx',
   };
@@ -167,11 +167,11 @@ export const generateService = writeUseCase(
   'Generate Service',
   'optional',
   schemas.generateServiceOptionsSchema,
-  async (conn, options) => ({
+  async (conn, options, ctx) => ({
     plan: buildServicePlan({
       names: buildServiceNames({ basename: options.serviceBasename, prefix: options.prefix }),
       flavor: options.flavor,
-      apiVersion: await resolveApiVersion({ conn, explicit: options.apiVersion }),
+      apiVersion: await resolveApiVersion({ conn, explicit: options.apiVersion, projectRoot: ctx?.projectRoot }),
       paths: new PathResolver(),
       includeBinding: options.flavor === 'at4dx',
     }),
@@ -183,11 +183,11 @@ export const generateSelectorMethod = writeUseCase(
   'Generate Selector Method',
   'none',
   schemas.generateSelectorMethodOptionsSchema,
-  async (_conn, options) => ({
+  async (_conn, options, ctx) => ({
     plan: buildSelectorMethodPlan({
       names: buildSelectorMethodNames({ ...options, sobjectApiName: options.sobject }),
       flavor: 'at4dx',
-      apiVersion: await resolveApiVersion({ explicit: options.apiVersion }),
+      apiVersion: await resolveApiVersion({ explicit: options.apiVersion, projectRoot: ctx?.projectRoot }),
       paths: new PathResolver(),
     }),
   })
@@ -215,7 +215,8 @@ export const generateSelectorFieldInjection = writeUseCase(
 
 const processPlan = async (
   options: schemas.GenerateActionOptions,
-  type: 'action' | 'criteria'
+  type: 'action' | 'criteria',
+  ctx?: ApxUseCaseContext
 ): Promise<BuiltGeneration> => {
   const names = (type === 'action' ? buildActionNames : buildCriteriaNames)({
     ...options,
@@ -225,7 +226,7 @@ const processPlan = async (
     plan: (type === 'action' ? buildActionPlan : buildCriteriaPlan)({
       names,
       flavor: 'at4dx',
-      apiVersion: await resolveApiVersion({ explicit: options.apiVersion }),
+      apiVersion: await resolveApiVersion({ explicit: options.apiVersion, projectRoot: ctx?.projectRoot }),
       triggerOperation: options.triggerOperation,
       orderOfExecution: options.order,
       description: options.description ?? `Review generated ${type} binding for ${names.className}.`,
@@ -239,7 +240,7 @@ export const generateAction = writeUseCase(
   'Generate Action',
   'none',
   schemas.generateActionOptionsSchema,
-  async (_conn, options) => processPlan(options, 'action')
+  async (_conn, options, ctx) => processPlan(options, 'action', ctx)
 );
 export const generateCriteria = writeUseCase(
   'generate-criteria',
@@ -247,5 +248,5 @@ export const generateCriteria = writeUseCase(
   'Generate Criteria',
   'none',
   schemas.generateCriteriaOptionsSchema,
-  async (_conn, options) => processPlan(options, 'criteria')
+  async (_conn, options, ctx) => processPlan(options, 'criteria', ctx)
 );

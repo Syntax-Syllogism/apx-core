@@ -105,4 +105,53 @@ describe('dead report rendering', () => {
     );
     expect(table).not.to.contain('\u001b');
   });
+
+  it('uses manifest snapshot counts and renders excluded classes with blocking referrers', () => {
+    const manifest = {
+      members: ['OnlyIncluded'],
+      excluded: [{ name: 'BlockedDead', blockedBy: [ref('WeatherService')] }],
+      destructiveChangesXml: '<Package/>',
+      packageXml: '<Package/>',
+    };
+    const report = renderDeadCodeReport(
+      { ...result, manifest },
+      { manifestDir: '/project/dead-code', dryRun: true, deadOnly: false }
+    );
+    expect(report).to.contain('Would write a destructive manifest for 1 classes to /project/dead-code');
+    expect(report).to.contain('Warning: 1 class(es) were excluded from the destructive manifest');
+    expect(report).to.contain('EXCLUDED FROM MANIFEST');
+    expect(report).to.contain('BlockedDead');
+    expect(report).to.contain('WeatherService');
+
+    const emptyWritten = renderDeadCodeReport({
+      ...result,
+      dead: [finding('BlockedDead', 'dead', { referrers: [ref('WeatherService')] })],
+      testOnly: [],
+      testOfDead: [],
+      retained: [],
+      manifest: {
+        members: [],
+        excluded: [{ name: 'BlockedDead', blockedBy: [ref('WeatherService')] }],
+        destructiveChangesXml: '<Package/>',
+        packageXml: '<Package/>',
+      },
+    });
+    expect(emptyWritten).to.contain('EXCLUDED FROM MANIFEST');
+    expect(emptyWritten).not.to.contain('No dead classes found.');
+  });
+
+  it('renders a legacy manifest snapshot without excluded as having no exclusions', () => {
+    const legacyManifest = {
+      members: ['PluginSmokeReference'],
+      destructiveChangesXml: '<Package/>',
+      packageXml: '<Package/>',
+    };
+    const report = renderDeadCodeReport(
+      { ...result, manifest: legacyManifest },
+      { manifestDir: '/project/dead-code', dryRun: true }
+    );
+    expect(report).to.contain('Would write a destructive manifest for 1 classes to /project/dead-code');
+    expect(report).not.to.contain('excluded from the destructive manifest');
+    expect(report).not.to.contain('EXCLUDED FROM MANIFEST');
+  });
 });

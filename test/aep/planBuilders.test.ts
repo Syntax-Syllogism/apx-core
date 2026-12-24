@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'chai';
 import { toDescribeView } from '../../src/aep/describe/describe.js';
+import type { PlannedArtifact } from '../../src/aep/model/types.js';
 import {
   buildActionNames,
   buildCriteriaNames,
@@ -22,7 +23,8 @@ import {
   buildUnitOfWorkPlan,
 } from '../../src/aep/plan/planBuilders.js';
 
-const readJson = <T>(file: string): T => JSON.parse(readFileSync(file, 'utf8')) as T;
+const readGoldenPlan = (flavor: 'at4dx' | 'fflib', name: string): PlannedArtifact[] =>
+  JSON.parse(readFileSync(join('test', 'fixtures', 'golden', flavor, `${name}.json`), 'utf8')) as PlannedArtifact[];
 
 describe('aep plan builders', () => {
   it('escapes field-injection XML values exactly once', () => {
@@ -73,91 +75,120 @@ describe('aep plan builders', () => {
     expect(unitTest?.content).to.include('private class DifferentTest');
   });
 
-  it('builds fflib selector content that matches golden', () => {
-    const describe = readJson<{
-      name: string;
-      custom: boolean;
-      fields: Array<{ name: string; type?: string; filterable?: boolean }>;
-    }>(join('test', 'fixtures', 'aep', 'describe', 'account.json'));
-    const view = toDescribeView(describe);
-    const names = buildSObjectNames({ apiName: view.apiName, isCustom: view.isCustom });
-    const plan = buildSelectorPlan({
-      names,
-      view,
+  it('validates SObject class names per artifact group across boundary plural lengths', () => {
+    const paths = new PathResolver();
+    for (const pluralLength of [28, 29, 36, 37, 40]) {
+      const apiName = `${'O'.repeat(pluralLength - 1)}s__c`;
+      const names = buildSObjectNames({ apiName, isCustom: true });
+      const view = toDescribeView({ name: apiName, custom: true, fields: [{ name: 'Name', filterable: true }] });
+
+      const uow = buildUnitOfWorkPlan({ names, flavor: 'at4dx', paths, bindingSequenceValue: '1000.0' });
+      expect(uow.artifacts).to.have.length(1);
+
+      if (pluralLength <= 36) {
+        const domain = buildDomainPlan({
+          names,
+          view,
+          flavor: 'at4dx',
+          apiVersion: '62.0',
+          paths,
+          includeBinding: true,
+        });
+        expect(domain.artifacts.find(({ id }) => id === 'domainUnitTest')).to.exist;
+      } else {
+        expect(() => buildDomainPlan({ names, view, flavor: 'at4dx', apiVersion: '62.0', paths, includeBinding: true }))
+          .to.throw()
+          .with.property('code', 'invalid-identifier');
+      }
+
+      if (pluralLength <= 28) {
+        const selector = buildSelectorPlan({
+          names,
+          view,
+          flavor: 'at4dx',
+          apiVersion: '62.0',
+          paths,
+          includeBinding: true,
+        });
+        expect(selector.artifacts.find(({ id }) => id === 'selectorUnitTest')).to.exist;
+      } else {
+        expect(() =>
+          buildSelectorPlan({ names, view, flavor: 'at4dx', apiVersion: '62.0', paths, includeBinding: true })
+        )
+          .to.throw()
+          .with.property('code', 'invalid-identifier');
+      }
+    }
+  });
+
+  it('validates binding metadata labels when building binding artifacts directly', () => {
+    const paths = new PathResolver();
+    const view = toDescribeView({ name: 'Account', custom: false, fields: [] });
+    const badNames = { ...buildSObjectNames({ apiName: 'Account', isCustom: false }), applicationFactoryLabel: 'Bad_' };
+    for (const build of [
+      () =>
+        buildSelectorPlan({ names: badNames, view, flavor: 'at4dx', apiVersion: '62.0', paths, includeBinding: true }),
+      () =>
+        buildDomainPlan({ names: badNames, view, flavor: 'at4dx', apiVersion: '62.0', paths, includeBinding: true }),
+      () => buildUnitOfWorkPlan({ names: badNames, flavor: 'at4dx', paths, bindingSequenceValue: '1000.0' }),
+    ]) {
+      expect(build).to.throw().with.property('code', 'invalid-identifier');
+    }
+  });
+
+  it('builds fflib selector and at4dx domain plans matching full-plan goldens', () => {
+    const accountView = toDescribeView({
+      name: 'Account',
+      custom: false,
+      fields: [{ name: 'Name', filterable: true }],
+    });
+    const selectorPlan = buildSelectorPlan({
+      names: buildSObjectNames({ apiName: accountView.apiName, isCustom: accountView.isCustom }),
+      view: accountView,
       flavor: 'fflib',
       apiVersion: '62.0',
       paths: new PathResolver(),
       includeBinding: false,
     });
-    const classArtifact = plan.artifacts.find((a) => a.relativePath.endsWith('/AccountsSelector.cls'));
-    const golden = readFileSync(
-      join('test', 'fixtures', 'aep', 'golden', 'fflib', 'account', 'selector', 'AccountsSelector.cls'),
-      'utf8'
-    );
-    expect(classArtifact?.content.trimEnd()).to.equal(golden.trimEnd());
-  });
+    expect(selectorPlan.artifacts).to.deep.equal(readGoldenPlan('fflib', 'selector'));
 
-  it('builds at4dx domain trigger content that matches golden', () => {
-    const describe = readJson<{
-      name: string;
-      custom: boolean;
-      fields: Array<{ name: string; type?: string; filterable?: boolean }>;
-    }>(join('test', 'fixtures', 'aep', 'describe', 'property__c.json'));
-    const view = toDescribeView(describe);
-    const names = buildSObjectNames({ apiName: view.apiName, isCustom: view.isCustom });
-    const plan = buildDomainPlan({
-      names,
-      view,
+    const propView = toDescribeView({
+      name: 'pkg__Property__c',
+      custom: true,
+      fields: [{ name: 'Name', filterable: true }],
+    });
+    const domainPlan = buildDomainPlan({
+      names: buildSObjectNames({ apiName: propView.apiName, isCustom: propView.isCustom, prefix: 'ax' }),
+      view: propView,
       flavor: 'at4dx',
       apiVersion: '62.0',
       paths: new PathResolver(),
       includeBinding: true,
     });
-    const triggerArtifact = plan.artifacts.find((a) => a.relativePath.endsWith('/Properties.trigger'));
-    const bindingArtifact = plan.artifacts.find((a) => a.id === 'domainBinding');
-    const golden = readFileSync(
-      join('test', 'fixtures', 'aep', 'golden', 'at4dx', 'property__c', 'domain', 'Properties.trigger'),
-      'utf8'
-    );
-    expect(triggerArtifact?.content.trimEnd()).to.equal(golden.trimEnd());
-    expect(bindingArtifact?.relativePath).to.equal(
-      'main/schema/custommetadata/applicationFactoryBindings/domainBindings/ApplicationFactory_DomainBinding.Property.md-meta.xml'
-    );
+    expect(domainPlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'domain'));
   });
 
-  it('builds service and selector-method plans', () => {
-    const service = buildServiceNames({ basename: 'LimitMonitors' });
+  it('builds service and selector-method plans matching full-plan goldens', () => {
     const servicePlan = buildServicePlan({
-      names: service,
+      names: buildServiceNames({ basename: 'Billing' }),
       flavor: 'at4dx',
       apiVersion: '62.0',
       paths: new PathResolver(),
       includeBinding: true,
     });
-    const iface = servicePlan.artifacts.find((a) => a.relativePath.endsWith('/ILimitMonitorsService.cls'));
-    const serviceGolden = readFileSync(
-      join('test', 'fixtures', 'aep', 'golden', 'at4dx', 'service', 'limitMonitors', 'ILimitMonitorsService.cls'),
-      'utf8'
-    );
-    expect(iface?.content.trimEnd()).to.equal(serviceGolden.trimEnd());
+    expect(servicePlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'service'));
 
-    const methodNames = buildSelectorMethodNames({
-      className: 'SelectBySloganMethod',
-      sobjectApiName: 'Account',
-      sobjectSelectorClassName: 'AccountsSelector',
-    });
     const methodPlan = buildSelectorMethodPlan({
-      names: methodNames,
+      names: buildSelectorMethodNames({
+        className: 'SelectByName',
+        sobjectApiName: 'pkg__Property__c',
+        sobjectSelectorClassName: 'AX_PropertiesSelector',
+      }),
       flavor: 'at4dx',
       apiVersion: '62.0',
       paths: new PathResolver(),
     });
-    const methodClass = methodPlan.artifacts.find((a) => a.relativePath.endsWith('/SelectBySloganMethod.cls'));
-    const methodGolden = readFileSync(
-      join('test', 'fixtures', 'aep', 'golden', 'at4dx', 'selectorMethod', 'SelectBySloganMethod.cls'),
-      'utf8'
-    );
-    expect(methodClass?.content.trimEnd()).to.equal(methodGolden.trimEnd());
+    expect(methodPlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'selectorMethod'));
   });
 
   it('builds unit-of-work only for at4dx', () => {
@@ -178,197 +209,38 @@ describe('aep plan builders', () => {
     expect(fflibPlan.artifacts).to.have.length(0);
   });
 
-  it('builds criteria/action plans with expected artifacts and golden content', () => {
+  it('builds criteria, action, and field-injection plans matching full-plan goldens', () => {
     const paths = new PathResolver();
+    const process = { sobjectApiName: 'pkg__Property__c', processName: 'PropertyDefaults', order: '10.1' };
+    const trigger = {
+      flavor: 'at4dx' as const,
+      apiVersion: '62.0',
+      triggerOperation: 'Before_Insert',
+      orderOfExecution: process.order,
+      description: 'Configure defaults for "new" & existing properties.',
+      paths,
+    };
 
-    const criteriaNames = buildCriteriaNames({
-      className: 'AccountNameContainsFishCriteria',
-      sobjectApiName: 'Account',
-      processName: 'FishCompanySlogans',
-      order: '10.10',
-    });
     const criteriaPlan = buildCriteriaPlan({
-      names: criteriaNames,
-      flavor: 'at4dx',
-      apiVersion: '62.0',
-      triggerOperation: 'Before_Insert',
-      orderOfExecution: '10.1',
-      description: 'Review generated criteria binding for AccountNameContainsFishCriteria.',
-      paths,
+      ...trigger,
+      names: buildCriteriaNames({ ...process, className: 'PropertyIsActive' }),
     });
-    expect(criteriaPlan.artifacts.map((a) => a.id)).to.deep.equal([
-      'criteriaClass',
-      'apexClassMeta',
-      'criteriaUnitTest',
-      'apexClassMeta',
-      'domainProcessBinding',
-    ]);
-    expect(criteriaPlan.artifacts[0].relativePath).to.equal(
-      'main/classes/criteria/AccountNameContainsFishCriteria.cls'
-    );
-    expect(criteriaPlan.artifacts[4].relativePath).to.equal(
-      'main/schema/custommetadata/applicationFactoryBindings/domainProcessBindings/DomainProcessBinding.FishCompanySlogans10_10Criteria.md-meta.xml'
-    );
+    expect(criteriaPlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'criteria'));
 
-    const criteriaClassGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'criteria',
-        'AccountNameContainsFishCriteria.cls'
-      ),
-      'utf8'
-    );
-    expect(criteriaPlan.artifacts[0].content.trimEnd()).to.equal(criteriaClassGolden.trimEnd());
-    const criteriaTestGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'criteria',
-        'AccountNameContainsFishCriteriaTest.cls'
-      ),
-      'utf8'
-    );
-    expect(criteriaPlan.artifacts[2].content.trimEnd()).to.equal(criteriaTestGolden.trimEnd());
-    const criteriaBindingGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'criteria',
-        'DomainProcessBinding.FishCompanySlogans10_10Criteria.md-meta.xml'
-      ),
-      'utf8'
-    );
-    expect(criteriaPlan.artifacts[4].content.trimEnd()).to.equal(criteriaBindingGolden.trimEnd());
-
-    const actionNames = buildActionNames({
-      className: 'DefaultAccountSloganBasedOnNameAction',
-      sobjectApiName: 'Account',
-      processName: 'FishCompanySlogans',
-      order: '10.20',
-    });
     const actionPlan = buildActionPlan({
-      names: actionNames,
+      ...trigger,
+      names: buildActionNames({ ...process, className: 'SetPropertyDefaults' }),
+    });
+    expect(actionPlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'action'));
+
+    const fieldInjectionPlan = buildFieldInjectionPlan({
+      names: buildFieldInjectionNames({ sobjectApiName: 'pkg__Property__c' }),
       flavor: 'at4dx',
-      apiVersion: '62.0',
-      triggerOperation: 'Before_Insert',
-      orderOfExecution: '10.2',
-      description: 'Review generated action binding for DefaultAccountSloganBasedOnNameAction.',
+      fieldNames: ['Name', 'Detail__c'],
+      label: 'Property & Details',
+      description: 'Fields for <Property>.',
       paths,
     });
-    expect(actionPlan.artifacts.map((a) => a.id)).to.deep.equal([
-      'actionClass',
-      'apexClassMeta',
-      'actionUnitTest',
-      'apexClassMeta',
-      'domainProcessBinding',
-    ]);
-    expect(actionPlan.artifacts[0].relativePath).to.equal(
-      'main/classes/actions/DefaultAccountSloganBasedOnNameAction.cls'
-    );
-    expect(actionPlan.artifacts[2].relativePath).to.equal(
-      'test/classes/actions/DefaultAccountSloganBasedOnNameActioTest.cls'
-    );
-    const actionBindingGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'action',
-        'DomainProcessBinding.FishCompanySlogans10_20Action.md-meta.xml'
-      ),
-      'utf8'
-    );
-    const actionClassGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'action',
-        'DefaultAccountSloganBasedOnNameAction.cls'
-      ),
-      'utf8'
-    );
-    expect(actionPlan.artifacts[0].content.trimEnd()).to.equal(actionClassGolden.trimEnd());
-    const actionTestGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'action',
-        'DefaultAccountSloganBasedOnNameActioTest.cls'
-      ),
-      'utf8'
-    );
-    expect(actionPlan.artifacts[2].content.trimEnd()).to.equal(actionTestGolden.trimEnd());
-    expect(actionPlan.artifacts[4].content.trimEnd()).to.equal(actionBindingGolden.trimEnd());
-  });
-
-  it('builds field-injection plan with expected artifacts and golden content', () => {
-    const names = buildFieldInjectionNames({ sobjectApiName: 'Account' });
-    const plan = buildFieldInjectionPlan({
-      names,
-      flavor: 'at4dx',
-      fieldNames: ['Name', 'Industry'],
-      label: 'SelectorInclusion_AccountFields',
-      description: 'Generated selector field inclusion for Account.',
-      paths: new PathResolver(),
-    });
-    expect(plan.artifacts.map((a) => a.id)).to.deep.equal([
-      'selectorInclusionFieldSet',
-      'selectorConfigFieldSetInclusionBinding',
-    ]);
-    expect(plan.artifacts[0].relativePath).to.equal(
-      'main/schema/objects/Account/fieldSets/SelectorInclusion_AccountFields.fieldSet-meta.xml'
-    );
-    const fieldSetGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'fieldInjection',
-        'SelectorInclusion_AccountFields.fieldSet-meta.xml'
-      ),
-      'utf8'
-    );
-    expect(plan.artifacts[0].content.trimEnd()).to.equal(fieldSetGolden.trimEnd());
-    const bindingGolden = readFileSync(
-      join(
-        'test',
-        'fixtures',
-        'aep',
-        'golden',
-        'at4dx',
-        'injection',
-        'fieldInjection',
-        'SelectorConfig_FieldSetInclusion.SelectorInclusion_AccountFields.md-meta.xml'
-      ),
-      'utf8'
-    );
-    expect(plan.artifacts[1].content.trimEnd()).to.equal(bindingGolden.trimEnd());
+    expect(fieldInjectionPlan.artifacts).to.deep.equal(readGoldenPlan('at4dx', 'fieldInjection'));
   });
 });

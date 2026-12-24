@@ -16,30 +16,9 @@ concurrency:
 
 jobs:
   choose-runner:
-    name: Choose runner
-    runs-on: ubuntu-latest
-    outputs:
-      runs-on: ${{ steps.check.outputs.runs-on }}
-    steps:
-      - name: Check self-hosted runner availability
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.RUNNER_CHECK_TOKEN }}
-        run: |
-          status=0
-          if [ -n "$GH_TOKEN" ]; then
-            status=$(curl -sf \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/runners" \
-              | jq -r '[.runners[]? | select(.status == "online" and (.labels | map(.name) | index("ephemeral")))] | length') || status=0
-          fi
-
-          if [ "${status:-0}" -gt 0 ]; then
-            echo 'runs-on=["self-hosted", "linux", "x64", "ephemeral"]' >> "$GITHUB_OUTPUT"
-          else
-            echo 'runs-on="ubuntu-latest"' >> "$GITHUB_OUTPUT"
-          fi
+    uses: Syntax-Syllogism/workflows/.github/workflows/choose-runner.yml@3c1bca650526784ca0c938acd132c75cc89bdeb5 # workflows/v2
+    secrets:
+      RUNNER_CHECK_TOKEN: ${{ secrets.RUNNER_CHECK_TOKEN }}
 
   ci:
     name: CI Checks (Node ${{ matrix.node }})
@@ -51,10 +30,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm

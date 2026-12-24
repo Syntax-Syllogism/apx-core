@@ -15,6 +15,8 @@ export const ENTRY_METHOD_ANNOTATIONS = [
 
 export const ENTRY_INTERFACES = [
   'Database.Batchable',
+  'Database.InstallHandler',
+  'InstallHandler',
   'System.Schedulable',
   'Schedulable',
   'System.Queueable',
@@ -77,8 +79,32 @@ const findEntryPoint = (symbolTable: SymbolTable): string | null => {
   return null;
 };
 
-export const detectEntryPoint = (symbolTable: SymbolTable | null): string | null =>
-  symbolTable ? findEntryPoint(symbolTable) : null;
+export const detectEntryPoint = (
+  symbolTable: SymbolTable | null,
+  symbolTablesByName?: ReadonlyMap<string, SymbolTable | null>
+): string | null => {
+  if (!symbolTable) return null;
+  const own = findEntryPoint(symbolTable);
+  if (own || !symbolTablesByName) return own;
+  const visitedNames = new Set<string>();
+  const visitedTables = new Set<SymbolTable>([symbolTable]);
+  const chain: string[] = [];
+  let current = symbolTable;
+  while (current.parentClass?.trim()) {
+    const parentName = current.parentClass.trim();
+    const parentKey = parentName.toLowerCase();
+    if (visitedNames.has(parentKey)) break;
+    visitedNames.add(parentKey);
+    const parentTable = symbolTablesByName.get(parentKey) ?? symbolTablesByName.get(parentName);
+    if (!parentTable || visitedTables.has(parentTable)) break;
+    visitedTables.add(parentTable);
+    chain.push(parentName);
+    const inherited = findEntryPoint(parentTable);
+    if (inherited) return `extends ${chain.join(' -> ')}: ${inherited}`;
+    current = parentTable;
+  }
+  return null;
+};
 
 export const describeDiShape = (symbolTable: SymbolTable | null): string | null => {
   if (!symbolTable) return null;

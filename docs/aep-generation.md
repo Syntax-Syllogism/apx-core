@@ -76,13 +76,20 @@ application-factory binding record names. Field injection derives its default
 `SelectorInclusion_<object base>Fields` from the unqualified name with
 underscores removed, then truncates the base to fit the 40-character limit.
 
-Apex type names start with a letter and use letters, digits and underscores.
-Final generated type names have a 40-character limit. Selector-method, criteria
-and action tests truncate their base to 36 characters before appending `Test`.
-Service and SObject tests append `Test` to the full base. Metadata developer
-names also start with a letter and have a 40-character limit. They allow only
-single interior underscores. Invalid names throw `invalid-identifier` during
-planning.
+Apex type names follow the same single-interior-underscore rule as metadata
+developer names: they start with an ASCII letter and contain ASCII letters,
+digits, and single underscores only between alphanumeric characters (no
+consecutive or trailing underscores). Prefixes must follow the same rule so
+appending the separator cannot introduce a double underscore. Final generated
+type names have a 40-character limit. Selector-method, criteria and action tests
+truncate their base to 36 characters before appending `Test`. Service and
+SObject tests append `Test` to the full base. `buildSObjectNames` validates the
+SObject API name, prefix, and application-factory label; derived class and test
+names are validated when the requested artifact group is planned, so domain-only
+and unit-of-work-only generation succeed for long names whose selector test name
+would exceed 40 characters. Metadata developer names also start with a letter
+and have a 40-character limit, allowing only single interior underscores. Invalid
+names throw `invalid-identifier` during planning.
 
 `PathResolver` defaults to `main/classes`, `main/schema` and `test/classes`,
 with subdirectories by artifact area. Pass an `AepLayout` to customize those
@@ -168,10 +175,11 @@ when no root is supplied. Discovery failure propagates. `DEFAULT_OUTPUT_PATH` is
 `resolveProjectApiVersion(projectRoot?)` reads `sourceApiVersion` and returns
 `undefined` outside a Salesforce project. Other configuration errors propagate.
 `resolveApiVersion({ explicit, conn, projectRoot })` uses a truthy explicit
-version, then `conn.getApiVersion()`, then `DEFAULT_API_VERSION` (`60.0`);
-it does not consult `projectRoot` or the project version. Resolve the project
-version separately when needed. Editor callers should always pass an explicit
-root to the project helpers.
+version, then `conn.getApiVersion()`, then `resolveProjectApiVersion(projectRoot)`
+when `projectRoot` is supplied (falling back if no project or `sourceApiVersion`
+is present), then `DEFAULT_API_VERSION` (`60.0`). Generator use cases pass
+`ctx?.projectRoot` when resolving the API version. Editor callers should always
+pass an explicit root to the project helpers.
 
 See the [error contract](../README.md#errors), [boundary decisions](design/0001-apx-core-boundaries.md),
 and `test/aep/` for fixtures and contract tests.

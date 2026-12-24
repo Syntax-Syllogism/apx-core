@@ -31,14 +31,76 @@ describe('aep naming', () => {
     }
   });
 
-  it('rejects overlong types and invalid metadata developer names', () => {
-    for (const build of [
-      () => buildServiceNames({ basename: 'S'.repeat(30) }),
-      () => buildSObjectNames({ apiName: `${'O'.repeat(39)}__c`, isCustom: true }),
-      () => buildServiceNames({ basename: 'Double__Underscore' }),
-      () => buildFieldInjectionNames({ sobjectApiName: 'Account', fieldsetName: 'Trailing_' }),
-    ])
-      expect(build).to.throw().with.property('code', 'invalid-identifier');
+  it('rejects overlong types, illegal underscores, and invalid metadata developer names', () => {
+    for (const [build, expectedKind, expectedValue] of [
+      [() => buildServiceNames({ basename: 'S'.repeat(30) }), 'Apex type name', `${'S'.repeat(30)}ServiceImpl`],
+      [() => buildServiceNames({ basename: 'Foo__Bar' }), 'service basename', 'Foo__Bar'],
+      [() => buildServiceNames({ basename: 'Foo_' }), 'service basename', 'Foo_'],
+      [() => buildServiceNames({ basename: 'Billing', prefix: 'ax_' }), 'prefix', 'ax_'],
+      [() => buildServiceNames({ basename: 'Billing', prefix: 'a__b' }), 'prefix', 'a__b'],
+      [() => buildSObjectNames({ apiName: 'Account', isCustom: false, prefix: 'ax_' }), 'prefix', 'ax_'],
+      [
+        () => buildSObjectNames({ apiName: `${'O'.repeat(41)}__c`, isCustom: true }),
+        'metadata developer name',
+        'O'.repeat(41),
+      ],
+      [
+        () =>
+          buildSelectorMethodNames({
+            className: 'Foo__Bar',
+            sobjectApiName: 'Account',
+            sobjectSelectorClassName: 'AccountsSelector',
+          }),
+        'Apex type name',
+        'Foo__Bar',
+      ],
+      [
+        () =>
+          buildSelectorMethodNames({
+            className: 'SelectById',
+            sobjectApiName: 'Account',
+            sobjectSelectorClassName: 'Foo_',
+          }),
+        'Apex type name',
+        'Foo_',
+      ],
+      [
+        () => buildActionNames({ className: 'Foo__Bar', sobjectApiName: 'Account', order: '10.1' }),
+        'Apex type name',
+        'Foo__Bar',
+      ],
+      [
+        () =>
+          buildCriteriaNames({
+            className: 'ValidCriteria',
+            sobjectApiName: 'Account',
+            processName: 'Foo_',
+            order: '10.1',
+          }),
+        'process name',
+        'Foo_',
+      ],
+      [
+        () => buildFieldInjectionNames({ sobjectApiName: 'Account', fieldsetName: 'Trailing_' }),
+        'metadata developer name',
+        'Trailing_',
+      ],
+    ] as const) {
+      expect(build)
+        .to.throw()
+        .that.includes({ code: 'invalid-identifier' })
+        .with.deep.property('data', { kind: expectedKind, value: expectedValue });
+    }
+  });
+
+  it('defers derived class-name length validation out of buildSObjectNames', () => {
+    for (const length of [28, 29, 36, 37, 40]) {
+      const apiName = `${'O'.repeat(length - 1)}s__c`;
+      const names = buildSObjectNames({ apiName, isCustom: true });
+      expect(names.domainImplementationClassName).to.have.length(length);
+      expect(names.selectorUnitTestClassName).to.have.length(length + 12);
+      expect(names.domainUnitTestClassName).to.have.length(length + 4);
+    }
   });
 
   it('builds standard object names', () => {

@@ -22,11 +22,12 @@ use case adapts the Salesforce connection and follows `queryMore` for bindings.
 An incomplete binding or inventory result throws `incomplete-query`.
 
 With `destructiveManifest: true`, the result adds `manifest: {
-destructiveChangesXml, packageXml, members }`. Member selection retains the
-existing test-pairing invariant and honors `deadOnly`; without a manifest,
-`deadOnly` is accepted and ignored. The XML uses explicit API
-version, connection version, then the default. No output path is resolved while
-reading, so analysis works without a local Salesforce project.
+destructiveChangesXml, packageXml, members, excluded }`. Each `excluded` entry
+records the dropped class `name` and its blocking `blockedBy` references. Member
+selection retains the existing test-pairing invariant and honors `deadOnly`;
+without a manifest, `deadOnly` is accepted and ignored. The XML uses explicit
+API version, connection version, then the default. No output path is resolved
+while reading, so analysis works without a local Salesforce project.
 
 `writeDeadCodeManifest(result, outputBase, { dryRun? })` writes exactly this
 snapshot under `dead-code`, returning the existing `manifestDir`, `manifestFiles`
@@ -34,9 +35,13 @@ or `wouldWrite` shape. An empty manifest returns `staleFiles` when either output
 file already exists. The writer leaves earlier files on disk. Merge the write
 result into the report to surface the stale-file warning. `renderDeadCodeReport(result, {
 includeSuppressed, deadOnly, username, manifestDir, dryRun })` returns the pure
-human report, including warnings, tables, summary and deployment guidance.
-Finding tables reproduce oclif's `ux.table` layout: box-drawn borders, Title
-Case headers and a blank line after each table, without ANSI styling.
+human report, including warnings, tables, summary and deployment guidance. When
+`result.manifest` is present, the reported manifest count comes from
+`result.manifest.members.length` rather than recomputing from `options.deadOnly`,
+and any `result.manifest.excluded` entries produce a warning and an
+`EXCLUDED FROM MANIFEST` table (`CLASS` and `BLOCKED BY`). Finding tables
+reproduce oclif's `ux.table` layout: box-drawn borders, Title Case headers and a
+blank line after each table, without ANSI styling.
 `renderDeadCodeReportBlocks(result, options)` returns ordered blocks with
 `kind`, `text` and a `key` where applicable. Warning text omits the
 `Warning:` prefix and may span multiple lines.
@@ -55,6 +60,7 @@ tables become `null`.
 | `ApplicationFactory_SelectorBinding__mdt` | `To__c`                        |
 | `ApplicationFactory_DomainBinding__mdt`   | `To__c`                        |
 | `DomainProcessBinding__mdt`               | `ClassToInject__c`             |
+| `PlatformEvents_Subscription__mdt`        | `Consumer__c`                  |
 
 The returned `boundClasses` map uses trimmed, lowercase class names and binding
 labels as values. `reports` records source availability and record counts.
@@ -64,9 +70,9 @@ unavailable; other errors propagate.
 `fetchDependencyGraph(conn, candidateIds)` queries `MetadataComponentDependency`
 in concurrent batches of 200 target IDs. `inbound` maps a candidate ID to its
 referrers, including non-Apex components. `outbound` maps candidate source IDs
-to referenced candidates. Self references are discarded and duplicate references
-are collapsed by ID and component type. A batch reaching 2,000 rows is split
-and retried. A target that still reaches the cap on its own appears in
+to the Apex classes they reference. Self references are discarded and duplicate
+references are collapsed by ID and component type. A batch reaching 2,000 rows is
+split and retried. A target that still reaches the cap on its own appears in
 `incompleteDependencyTargets`. Classification retains it and the report warns
 about the incomplete data.
 
@@ -79,22 +85,31 @@ from the scan, while their graph references can still retain other classes.
 
 Bindings, recognized entry points and test classes are initially suppressed.
 Entry-point detection covers global classes, REST resources, callable method
-and property annotations, webservice methods and supported platform interfaces,
-including entry points in inner classes. Property annotations are checked
-against the same list as method annotations, but Salesforce's Tooling API symbol
-tables do not report `@AuraEnabled` on properties. This is a data limitation,
-not a missing rule: an `@AuraEnabled` property is not detected from a symbol
-table alone. With a symbol table, `IsTest` identifies a test;
-without one, names starting or ending with `Test` are treated as tests.
-The detection rules live in `src/dead/entryPoints.ts`. Entry-point tests in
+and property annotations, webservice methods and supported platform interfaces
+(including `Database.InstallHandler`/`InstallHandler`), as well as entry points
+in inner classes and those inherited through `parentClass` chains (resolved
+against all supplied candidates, including ignored ones, with cycle and missing
+parent guards). Inherited matches report the parent chain (for example,
+`extends BaseJob: implements Database.Batchable`). Property annotations are
+checked against the same list as method annotations, but Salesforce's Tooling
+API symbol tables do not report `@AuraEnabled` on properties. This is a data
+limitation, not a missing rule: an `@AuraEnabled` property is not detected from
+a symbol table alone. With a symbol table, `IsTest` identifies a test; without
+one, names starting or ending with `Test` are treated as tests. The detection
+rules live in `src/dead/entryPoints.ts`. Entry-point tests in
 `test/dead/entryPoints.test.ts` use captured symbol-table fixtures under
 `test/fixtures/dead/symbol-tables/`, so they run without an org.
 
 Classification repeatedly removes unreferenced classes, safely paired classes
 referenced only by tests, and orphaned dependency cycles, stopping at a fixed
-point or `MAX_ROUNDS` (50). A paired test must have no surviving inbound
-referrer. Tests that reference ignored classes or surviving non-test candidates
-are ineligible for pairing. Results are sorted by class name.
+point or `MAX_ROUNDS` (50). Test-only subjects connected through shared tests
+are grouped and evaluated together so a shared test does not keep otherwise dead
+subjects alive. A paired test must have no surviving inbound referrer. Tests that
+reference ignored classes or surviving non-test candidates block the entire
+group and are ineligible for pairing. When `incompleteDependencyTargets` is
+non-empty, test pairing is disabled conservatively for the entire classification
+run so truncated outbound edges cannot remove tests that cover live classes.
+Results are sorted by class name.
 
 | Result array | Meaning                                                                                                   |
 | ------------ | --------------------------------------------------------------------------------------------------------- |
