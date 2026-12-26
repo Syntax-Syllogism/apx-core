@@ -1,0 +1,10 @@
+{
+  "tableDeclaration": {
+    "annotations": [],
+    "modifiers": ["public"]
+  },
+  "methods": [],
+  "interfaces": ["Metadata.DeployCallback"],
+  "parentClass": "",
+  "innerClasses": []
+}

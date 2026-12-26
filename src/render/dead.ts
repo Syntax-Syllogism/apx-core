@@ -6,6 +6,7 @@ import { deadText, formatText } from './text.js';
 
 export type DeadReportOptions = {
   includeSuppressed?: boolean;
+  includeRisky?: boolean;
   deadOnly?: boolean;
   username?: string;
   manifestDir?: string;
@@ -25,7 +26,7 @@ const appendManifestInfo = (result: DeadReportInput, options: DeadReportOptions,
   const count = manifestDir
     ? result.manifest
       ? result.manifest.members.length
-      : membersFor(result, options.deadOnly ?? false).length
+      : membersFor(result, options.deadOnly ?? false, options.includeRisky ?? false).length
     : 0;
   if (manifestDir && (Boolean(options.dryRun) || Boolean(result.wouldWrite)))
     info('info.dryRunManifest', count, manifestDir);
@@ -67,7 +68,7 @@ export const renderDeadCodeReportBlocks = (
   ).length;
   if (cascaded) warn('warn.cascade', cascaded);
   if (result.withoutSymbolTable) warn('warn.missingSymbolTable', result.withoutSymbolTable);
-  if (result.rounds >= MAX_ROUNDS) warn('warn.maxRounds', MAX_ROUNDS);
+  if (result.truncated) warn('warn.maxRounds', MAX_ROUNDS);
   table(
     'DEAD',
     ['ROUND', 'CLASS', 'RISK', 'REASON'],
@@ -136,9 +137,10 @@ export const renderDeadCodeReportBlocks = (
     warn('warn.manifestExcluded', excluded.length);
     table(
       'EXCLUDED FROM MANIFEST',
-      ['CLASS', 'BLOCKED BY'],
+      ['CLASS', 'REASON', 'BLOCKED BY'],
       excluded.map((entry) => ({
         CLASS: entry.name,
+        REASON: entry.reason,
         'BLOCKED BY': entry.blockedBy.map((ref) => ref.name).join(', '),
       }))
     );

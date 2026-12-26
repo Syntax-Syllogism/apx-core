@@ -22,11 +22,56 @@ describe('entry-point heuristics', () => {
     ['Iterable', 'implements System.Iterable'],
     ['QueueableSchedulable', 'implements System.Queueable'],
     ['InvocableDto', '@InvocableVariable property name'],
+    ['SamlJitHandler', 'implements Auth.SamlJitHandler'],
+    ['AuthProviderPlugin', 'implements Auth.AuthProviderPlugin'],
+    ['ConfigurableSelfRegHandler', 'implements Auth.ConfigurableSelfRegHandler'],
+    ['UrlRewriter', 'implements Site.UrlRewriter'],
+    ['DeployCallback', 'implements Metadata.DeployCallback'],
+    ['EmailTemplateSelector', 'implements Support.EmailTemplateSelector'],
+    ['QuickActionDefaultsHandler', 'implements QuickAction.QuickActionDefaultsHandler'],
+    ['SandboxPostCopy', 'implements System.SandboxPostCopy'],
   ]) {
     it(`recognizes the captured ${name} symbol table`, () => {
       expect(detectEntryPoint(captured(name))).to.equal(reason);
     });
   }
+
+  it('recognizes configured entry interfaces and lets exclusions win', () => {
+    const custom = symbol({ interfaces: ['Custom.Plugin<Account>'] });
+    expect(detectEntryPoint(custom)).to.equal(null);
+    expect(detectEntryPoint(custom, undefined, { include: [' custom.plugin<Contact> '] })).to.equal(
+      'implements Custom.Plugin<Account>'
+    );
+    expect(
+      detectEntryPoint(custom, undefined, {
+        include: ['Custom.Plugin'],
+        exclude: ['CUSTOM.PLUGIN<Account>'],
+      })
+    ).to.equal(null);
+    expect(
+      detectEntryPoint(captured('SamlJitHandler'), undefined, { exclude: [' auth.samljithandler<Account> '] })
+    ).to.equal(null);
+  });
+
+  it('applies entry-interface overrides to inherited parentClass chains', () => {
+    const customBase = symbol({ interfaces: ['Custom.PluginHandler'] });
+    const child = symbol({ parentClass: 'CustomBase' });
+    const excludedBase = captured('SamlJitHandler');
+    const excludedChild = symbol({ parentClass: 'ApxFxSamlJitHandler' });
+    const lookup = new Map<string, SymbolTable | null>([
+      ['custombase', customBase],
+      ['apxfxsamljithandler', excludedBase],
+    ]);
+
+    expect(detectEntryPoint(child, lookup)).to.equal(null);
+    expect(detectEntryPoint(child, lookup, { include: [' custom.pluginhandler '] })).to.equal(
+      'extends CustomBase: implements Custom.PluginHandler'
+    );
+    expect(detectEntryPoint(excludedChild, lookup)).to.equal(
+      'extends ApxFxSamlJitHandler: implements Auth.SamlJitHandler'
+    );
+    expect(detectEntryPoint(excludedChild, lookup, { exclude: ['Auth.SamlJitHandler'] })).to.equal(null);
+  });
 
   it('detects inner-class member annotations and normalizes generic interface names', () => {
     const dto = captured('InvocableDto');

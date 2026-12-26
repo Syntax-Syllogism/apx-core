@@ -23,23 +23,25 @@ An incomplete binding or inventory result throws `incomplete-query`.
 
 With `destructiveManifest: true`, the result adds `manifest: {
 destructiveChangesXml, packageXml, members, excluded }`. Each `excluded` entry
-records the dropped class `name` and its blocking `blockedBy` references. Member
-selection retains the existing test-pairing invariant and honors `deadOnly`;
-without a manifest, `deadOnly` is accepted and ignored. The XML uses explicit
-API version, connection version, then the default. No output path is resolved
-while reading, so analysis works without a local Salesforce project.
+records the dropped class `name`, its `reason` (`di-risk` or `referrer`), and
+its blocking `blockedBy` references. Member selection retains the existing
+test-pairing invariant and honors `deadOnly` and `includeRisky` (default
+`false`); without a manifest, `deadOnly` and `includeRisky` are accepted and
+ignored. The XML uses explicit API version, connection version, then the
+default. No output path is resolved while reading, so analysis works without a
+local Salesforce project.
 
 `writeDeadCodeManifest(result, outputBase, { dryRun? })` writes exactly this
 snapshot under `dead-code`, returning the existing `manifestDir`, `manifestFiles`
 or `wouldWrite` shape. An empty manifest returns `staleFiles` when either output
 file already exists. The writer leaves earlier files on disk. Merge the write
 result into the report to surface the stale-file warning. `renderDeadCodeReport(result, {
-includeSuppressed, deadOnly, username, manifestDir, dryRun })` returns the pure
-human report, including warnings, tables, summary and deployment guidance. When
+includeSuppressed, includeRisky, deadOnly, username, manifestDir, dryRun })`
+returns the pure human report, including warnings, tables, summary and deployment guidance. When
 `result.manifest` is present, the reported manifest count comes from
 `result.manifest.members.length` rather than recomputing from `options.deadOnly`,
 and any `result.manifest.excluded` entries produce a warning and an
-`EXCLUDED FROM MANIFEST` table (`CLASS` and `BLOCKED BY`). Finding tables
+`EXCLUDED FROM MANIFEST` table (`CLASS`, `REASON`, and `BLOCKED BY`). Finding tables
 reproduce oclif's `ux.table` layout: box-drawn borders, Title Case headers and a
 blank line after each table, without ANSI styling.
 `renderDeadCodeReportBlocks(result, options)` returns ordered blocks with
@@ -52,7 +54,8 @@ blank line after each table, without ANSI styling.
 then fetches symbol tables in concurrent batches of 200 IDs. Missing symbol
 tables become `null`.
 
-`scanBindings(conn)` queries these custom metadata sources concurrently:
+`scanBindings(conn)` queries the custom metadata sources exported as
+`BINDING_SOURCES` concurrently:
 
 | Object                                    | Class-name fields              |
 | ----------------------------------------- | ------------------------------ |
@@ -63,7 +66,9 @@ tables become `null`.
 | `PlatformEvents_Subscription__mdt`        | `Consumer__c`                  |
 
 The returned `boundClasses` map uses trimmed, lowercase class names and binding
-labels as values. `reports` records source availability and record counts.
+labels as values. Callers can import `BINDING_SOURCES` from the public entry
+point to inspect or document the default list instead of copying it. `reports`
+records source availability and record counts.
 An `INVALID_TYPE` error or an unsupported-sObject message marks a source
 unavailable; other errors propagate.
 
@@ -86,23 +91,34 @@ from the scan, while their graph references can still retain other classes.
 Bindings, recognized entry points and test classes are initially suppressed.
 Entry-point detection covers global classes, REST resources, callable method
 and property annotations, webservice methods and supported platform interfaces
-(including `Database.InstallHandler`/`InstallHandler`), as well as entry points
-in inner classes and those inherited through `parentClass` chains (resolved
-against all supplied candidates, including ignored ones, with cycle and missing
-parent guards). Inherited matches report the parent chain (for example,
-`extends BaseJob: implements Database.Batchable`). Property annotations are
-checked against the same list as method annotations, but Salesforce's Tooling
-API symbol tables do not report `@AuraEnabled` on properties. This is a data
-limitation, not a missing rule: an `@AuraEnabled` property is not detected from
-a symbol table alone. With a symbol table, `IsTest` identifies a test; without
-one, names starting or ending with `Test` are treated as tests. The detection
-rules live in `src/dead/entryPoints.ts`. Entry-point tests in
-`test/dead/entryPoints.test.ts` use captured symbol-table fixtures under
-`test/fixtures/dead/symbol-tables/`, so they run without an org.
+(including `Database.InstallHandler`/`InstallHandler`, `Database.Batchable`,
+`system.*` contracts, Setup-invoked handlers such as `Auth.SamlJitHandler`,
+`Site.UrlRewriter`, `Metadata.DeployCallback`, and `System.SandboxPostCopy`),
+as well as entry points in inner classes and those inherited through
+`parentClass` chains (resolved against all supplied candidates, including
+ignored ones, with cycle and missing parent guards). Inherited matches report
+the parent chain (for example, `extends BaseJob: implements Database.Batchable`).
+The default lists (`ENTRY_METHOD_ANNOTATIONS` and `ENTRY_INTERFACES`) live in
+`src/dead/entryPoints.ts` and are re-exported from the public entry point so
+callers can reuse them instead of copying them. Callers can extend the interface
+list or remove defaults with `classifyClasses({ entryInterfaces: { include, exclude } })`;
+names are trimmed, matched case-insensitively, and stripped of generic
+arguments, and `exclude` wins over a conflicting `include`. Property
+annotations are checked against the same list as method annotations, but
+Salesforce's Tooling API symbol tables do not report `@AuraEnabled` on
+properties. This is a data limitation, not a missing rule: an `@AuraEnabled`
+property is not detected from a symbol table alone. With a symbol table,
+`IsTest` identifies a test; without one, names starting or ending with `Test`
+are treated as tests. The detection rules live in `src/dead/entryPoints.ts`.
+Entry-point tests in `test/dead/entryPoints.test.ts` use captured symbol-table
+fixtures under `test/fixtures/dead/symbol-tables/`, so they run without an org.
 
 Classification repeatedly removes unreferenced classes, safely paired classes
 referenced only by tests, and orphaned dependency cycles, stopping at a fixed
-point or `MAX_ROUNDS` (50). Test-only subjects connected through shared tests
+point or `MAX_ROUNDS` (50). When `rounds` reaches `MAX_ROUNDS`, one extra round
+is planned without applying it; `truncated: true` is set on the result only if
+more work remains, and the report emits the max-rounds warning based on that
+flag rather than on `rounds` alone. Test-only subjects connected through shared tests
 are grouped and evaluated together so a shared test does not keep otherwise dead
 subjects alive. A paired test must have no surviving inbound referrer. Tests that
 reference ignored classes or surviving non-test candidates block the entire
@@ -153,14 +169,19 @@ result.bindingSources = bindings.reports;
 `renderEmptyPackage(apiVersion)` return XML strings with escaped values and no
 filesystem access. The former preserves the supplied member order.
 
-`writeDestructiveManifest(result, { outputBase, apiVersion, deadOnly, dryRun })`
-selects `dead` findings when `deadOnly` is true; otherwise it also includes
-`testOnly` and `testOfDead`. It deduplicates by ID, sorts by name and enforces
-that every test referrer of a `testOnly` finding is included, throwing
-`test-pairing-invariant` on failure. In both modes, it repeatedly removes members
-with referrers outside the manifest until the set is closed. A `deadOnly`
-manifest therefore excludes a class still referenced by an excluded test-only
-class, along with any downstream classes that depend on its removal.
+`writeDestructiveManifest(result, { outputBase, apiVersion, deadOnly, dryRun,
+includeRisky })` selects `dead` findings when `deadOnly` is true; otherwise it
+also includes `testOnly` and `testOfDead`. It deduplicates by ID, sorts by name
+and enforces that every test referrer of a `testOnly` finding is included,
+throwing `test-pairing-invariant` on failure. Findings with `risk: 'di'` are
+left out by default and recorded in `excluded` with reason `di-risk` before the
+referrer closure runs; pass `includeRisky: true` to include them. In both
+modes, it repeatedly removes members with referrers outside the manifest until
+the set is closed, recording those with reason `referrer` and their blocking
+referrers in `excluded`. A `deadOnly` manifest therefore excludes a class still
+referenced by an excluded test-only class or a DI-risk class, along with any
+downstream classes that depend on their exclusion. `renderDeadCodeReport`
+exposes the same opt-in as `includeRisky` when it recomputes a manifest count.
 
 For an empty selection, the writer checks the two manifest paths and returns
 `{ staleFiles }` for any existing files, including in dry-run mode.

@@ -1,4 +1,4 @@
-import { describeDiShape, detectEntryPoint, isTestClass } from './entryPoints.js';
+import { describeDiShape, detectEntryPoint, isTestClass, type EntryInterfaces } from './entryPoints.js';
 import type { CandidateClass, ComponentRef, DeadClassFinding, DeadCodeResult } from './types.js';
 
 export const MAX_ROUNDS = 50;
@@ -10,6 +10,7 @@ type ClassificationInput = {
   boundClasses: Map<string, string>;
   ignorePatterns: string[];
   incompleteDependencyTargets?: string[];
+  entryInterfaces?: EntryInterfaces;
 };
 
 type Analysis = CandidateClass & {
@@ -360,6 +361,7 @@ export const classifyClasses = ({
   boundClasses,
   ignorePatterns,
   incompleteDependencyTargets = [],
+  entryInterfaces,
 }: ClassificationInput): DeadCodeResult => {
   const symbolTablesByName = new Map(
     candidates.map((candidate) => [candidate.name.trim().toLowerCase(), candidate.symbolTable])
@@ -368,7 +370,7 @@ export const classifyClasses = ({
   const analyses: Analysis[] = considered.map((candidate) => ({
     ...candidate,
     isTest: isTestClass(candidate.symbolTable, candidate.name),
-    entryPoint: detectEntryPoint(candidate.symbolTable, symbolTablesByName),
+    entryPoint: detectEntryPoint(candidate.symbolTable, symbolTablesByName, entryInterfaces),
     diShape: describeDiShape(candidate.symbolTable),
   }));
   const byId = new Map(analyses.map((analysis) => [analysis.id, analysis]));
@@ -407,6 +409,7 @@ export const classifyClasses = ({
     for (const id of plan.planned) removal.add(id);
     appendRoundFindings({ dead, testOnly, testOfDead }, plan, round);
   }
+  const truncated = rounds === MAX_ROUNDS && planRound(state) !== null;
 
   for (const id of activeIds) {
     if (removal.has(id)) continue;
@@ -441,6 +444,7 @@ export const classifyClasses = ({
     ),
     bindingSources: [],
     ...(incompleteIds.size && { incompleteDependencyTargets: [...incompleteIds] }),
+    ...(truncated && { truncated: true }),
     withoutSymbolTable: considered.filter(({ symbolTable }) => symbolTable === null).length,
   };
   for (const finding of [...dead, ...testOnly, ...testOfDead]) {

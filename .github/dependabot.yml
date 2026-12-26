@@ -2,6 +2,8 @@ version: 2
 updates:
   # Keep this scoped to the project root. docs-site is intentionally excluded:
   # docs-theme is private and Dependabot has a separate secrets store.
+  # Note: Dependabot does not bump package.json overrides; see CONTRIBUTING.md
+  # ("Dependency Overrides") for advisory provenance and removal conditions.
   - package-ecosystem: 'npm'
     directory: '/'
     schedule:

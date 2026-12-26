@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { renderManifest } from '../../src/dead/destructiveManifest.js';
-import { classifyClasses } from '../../src/dead/classify.js';
+import { classifyClasses, MAX_ROUNDS } from '../../src/dead/classify.js';
 import type { CandidateClass, ComponentRef, SymbolTable } from '../../src/dead/types.js';
 
 const plainSymbol = (overrides: Partial<SymbolTable> = {}): SymbolTable => ({
@@ -27,6 +27,7 @@ const classify = (args: {
   boundClasses?: Array<[string, string]>;
   ignorePatterns?: string[];
   incompleteDependencyTargets?: string[];
+  entryInterfaces?: { include?: string[]; exclude?: string[] };
 }) =>
   classifyClasses({
     candidates: args.candidates,
@@ -35,6 +36,7 @@ const classify = (args: {
     boundClasses: new Map(args.boundClasses),
     ignorePatterns: args.ignorePatterns ?? [],
     incompleteDependencyTargets: args.incompleteDependencyTargets,
+    entryInterfaces: args.entryInterfaces,
   });
 
 describe('classifyClasses', () => {
@@ -314,6 +316,23 @@ describe('classifyClasses', () => {
     });
   });
 
+  it('applies configured entry-interface includes and excludes during classification', () => {
+    const result = classify({
+      candidates: [
+        candidate('saml', 'SamlHandler', plainSymbol({ interfaces: ['Auth.SamlJitHandler'] })),
+        candidate('custom', 'CustomHandler', plainSymbol({ interfaces: ['Custom.PluginHandler'] })),
+      ],
+      entryInterfaces: {
+        include: [' custom.pluginhandler<Account> '],
+        exclude: ['AUTH.SAMLJITHANDLER'],
+      },
+    });
+    expect(result.suppressed.map(({ name, reason }) => [name, reason])).to.deep.equal([
+      ['CustomHandler', 'implements Custom.PluginHandler'],
+    ]);
+    expect(result.dead.map(({ name }) => name)).to.deep.equal(['SamlHandler']);
+  });
+
   it('groups independent test-only subjects sharing a test and removes them together', () => {
     const result = classify({
       candidates: [
@@ -361,5 +380,32 @@ describe('classifyClasses', () => {
     expect(result.testOnly).to.deep.equal([]);
     expect(result.testOfDead).to.deep.equal([]);
     expect(result.retained.map(({ name }) => name)).to.deep.equal(['AlphaHelper', 'BetaHelper']);
+  });
+
+  it('does not mark a run truncated when it converges in exactly MAX_ROUNDS rounds', () => {
+    const candidates = Array.from({ length: MAX_ROUNDS }, (_, index) => candidate(`c${index}`));
+    const inbound = candidates.slice(1).map(({ id }, index): [string, ComponentRef[]] => [id, [ref(`c${index}`)]]);
+    const outbound = candidates
+      .slice(0, -1)
+      .map(({ id }, index): [string, ComponentRef[]] => [id, [ref(`c${index + 1}`)]]);
+
+    const result = classify({ candidates, inbound, outbound });
+    expect(result.rounds).to.equal(MAX_ROUNDS);
+    expect(result.dead).to.have.length(MAX_ROUNDS);
+    expect(result.truncated).to.equal(undefined);
+  });
+
+  it('marks a run truncated when more work remains after MAX_ROUNDS rounds', () => {
+    const candidates = Array.from({ length: MAX_ROUNDS + 1 }, (_, index) => candidate(`c${index}`));
+    const inbound = candidates.slice(1).map(({ id }, index): [string, ComponentRef[]] => [id, [ref(`c${index}`)]]);
+    const outbound = candidates
+      .slice(0, -1)
+      .map(({ id }, index): [string, ComponentRef[]] => [id, [ref(`c${index + 1}`)]]);
+
+    const result = classify({ candidates, inbound, outbound });
+    expect(result.rounds).to.equal(MAX_ROUNDS);
+    expect(result.dead).to.have.length(MAX_ROUNDS);
+    expect(result.truncated).to.equal(true);
+    expect(result.dead.some(({ id }) => id === `c${MAX_ROUNDS}`)).to.equal(false);
   });
 });

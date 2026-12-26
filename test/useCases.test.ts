@@ -91,12 +91,14 @@ describe('command use cases', () => {
     ]);
     for (const descriptor of commandDescriptors) {
       expect(descriptor.destructive).to.equal(false);
+      expect(descriptor.manualStepsInResult).to.equal(descriptor.id === 'generate-unitofwork' ? true : undefined);
       expect(Object.keys(uiHints(descriptor.optionsSchema)).sort()).to.deep.equal(
         Object.keys(descriptor.optionsSchema.shape).sort()
       );
       expect(uiHints(descriptor.optionsSchema).outputPath.kind).to.equal('folder');
       expect(descriptor.optionsSchema.shape).not.to.have.keys('interactive', 'dryRun');
     }
+    expect(generateUnitOfWork.descriptor.manualStepsInResult).to.equal(true);
     expect(uiHints(dead.descriptor.optionsSchema).deadOnly.dependsOn).to.equal('destructiveManifest');
     expect(uiHints(generateSelectorFieldInjection.descriptor.optionsSchema).fields.kind).to.equal('multiString');
     expect(uiHints(z.string())).to.deep.equal({});
@@ -173,10 +175,29 @@ describe('command use cases', () => {
       expect(describeError(invalid.error).title).to.equal(message);
     }
     // --dead-only without --destructive-manifest is accepted and has no effect, as in the pre-extraction plugin.
-    expect(dead.descriptor.optionsSchema.parse({ classes: true, deadOnly: true })).to.include({
+    const deadDefaults = dead.descriptor.optionsSchema.parse({ classes: true, deadOnly: true });
+    expect(deadDefaults).to.include({
       deadOnly: true,
       destructiveManifest: false,
+      includeRisky: false,
     });
+    expect(deadDefaults.includeEntryInterfaces).to.deep.equal([]);
+    expect(deadDefaults.excludeEntryInterfaces).to.deep.equal([]);
+    const configuredDead = dead.descriptor.optionsSchema.parse({
+      classes: true,
+      includeRisky: true,
+      includeEntryInterfaces: [' Custom.PluginHandler '],
+      excludeEntryInterfaces: [' Auth.SamlJitHandler '],
+    });
+    expect(configuredDead.includeRisky).to.equal(true);
+    expect(configuredDead.includeEntryInterfaces).to.deep.equal(['Custom.PluginHandler']);
+    expect(configuredDead.excludeEntryInterfaces).to.deep.equal(['Auth.SamlJitHandler']);
+    expect(dead.descriptor.optionsSchema.safeParse({ classes: true, includeEntryInterfaces: [' '] }).success).to.equal(
+      false
+    );
+    expect(dead.descriptor.optionsSchema.safeParse({ classes: true, excludeEntryInterfaces: [' '] }).success).to.equal(
+      false
+    );
   });
 
   it('requires connections before org queries and rejects an empty aggregate', async () => {
@@ -675,7 +696,11 @@ describe('command use cases', () => {
     expect(result.dead.map(({ name }) => name)).to.deep.equal(['DeadLeaf']);
     expect(result.manifest?.members).to.deep.equal([]);
     expect(result.manifest?.excluded).to.deep.equal([
-      { name: 'DeadLeaf', blockedBy: [{ id: '01p2', name: 'TestOnlySubject', type: 'ApexClass' }] },
+      {
+        name: 'DeadLeaf',
+        reason: 'referrer',
+        blockedBy: [{ id: '01p2', name: 'TestOnlySubject', type: 'ApexClass' }],
+      },
     ]);
     const report = renderDeadCodeReport(result, { manifestDir: '/project/dead-code', dryRun: true, deadOnly: false });
     expect(report).to.contain('Would write a destructive manifest for 0 classes to /project/dead-code');
@@ -683,6 +708,64 @@ describe('command use cases', () => {
     expect(report).to.contain('EXCLUDED FROM MANIFEST');
     expect(report).to.contain('DeadLeaf');
     expect(report).to.contain('TestOnlySubject');
+  });
+
+  it('flows entry-interface config and includeRisky through dead.run', async () => {
+    const stub = stubConnection();
+    const withInterfaces = (interfaces: string[]) => {
+      stub.autoFetchQuery.withArgs(sinon.match(/SymbolTable/)).resolves({
+        done: true,
+        totalSize: 1,
+        records: [
+          {
+            Id: '01p1',
+            SymbolTable: {
+              tableDeclaration: { annotations: [], modifiers: ['public'] },
+              methods: [],
+              interfaces,
+              parentClass: '',
+              innerClasses: [],
+            },
+          },
+        ],
+      });
+    };
+    const options = (input: Record<string, unknown>) =>
+      dead.descriptor.optionsSchema.parse({ classes: true, ...input });
+
+    withInterfaces(['Auth.SamlJitHandler']);
+    const defaultEntry = await dead.run(stub.conn, options({}));
+    expect(defaultEntry.suppressed[0]).to.include({
+      name: 'Unused',
+      reason: 'implements Auth.SamlJitHandler',
+    });
+    expect(defaultEntry.dead).to.deep.equal([]);
+
+    const excludedEntry = await dead.run(
+      stub.conn,
+      options({ excludeEntryInterfaces: [' auth.samljithandler<Account> '] })
+    );
+    expect(excludedEntry.dead.map(({ name }) => name)).to.deep.equal(['Unused']);
+
+    withInterfaces(['Custom.PluginHandler']);
+    const includedEntry = await dead.run(
+      stub.conn,
+      options({ includeEntryInterfaces: [' custom.pluginhandler<Account> '] })
+    );
+    expect(includedEntry.suppressed[0]).to.include({
+      name: 'Unused',
+      reason: 'implements Custom.PluginHandler',
+    });
+
+    withInterfaces(['IAccountService']);
+    const risky = await dead.run(stub.conn, options({ destructiveManifest: true }));
+    expect(risky.dead[0]).to.include({ name: 'Unused', risk: 'di' });
+    expect(risky.manifest?.members).to.deep.equal([]);
+    expect(risky.manifest?.excluded).to.deep.equal([{ name: 'Unused', reason: 'di-risk', blockedBy: [] }]);
+
+    const optedIn = await dead.run(stub.conn, options({ destructiveManifest: true, includeRisky: true }));
+    expect(optedIn.manifest?.members).to.deep.equal(['Unused']);
+    expect(optedIn.manifest?.excluded).to.deep.equal([]);
   });
 
   it('checks cancellation between every dead phase, preventing subsequent queries', async () => {
@@ -825,6 +908,21 @@ describe('command use cases', () => {
         { commandId: 'generate-unitofwork' }
       )
     ).to.deep.equal(['Add binding', '    Account.SObjectType']);
+    expect(
+      renderGenerationResult(
+        { ...outcome, manualSteps: ['Add binding', 'Account.SObjectType'] },
+        { manualStepsInResult: true }
+      )
+    ).to.deep.equal(['Add binding', '    Account.SObjectType']);
+    expect(renderGenerationResult(outcome, { manualStepsInResult: true })).to.deep.equal([
+      'Generated 1 files (1 skipped).',
+    ]);
+    expect(
+      renderGenerationResult(
+        { ...outcome, manualSteps: ['Add binding', 'Account.SObjectType'] },
+        { commandId: 'generate-unitofwork', manualStepsInResult: false }
+      )
+    ).to.deep.equal(['Add binding', '    Account.SObjectType', 'Generated 1 files (1 skipped).']);
     expect(renderGenerationResult(outcome, { commandId: 'generate-action' })[1]).to.contain(
       'ExecuteAsynchronous__c=false'
     );
@@ -883,6 +981,7 @@ describe('command use cases', () => {
       bindingSources: [],
       scanned: 0,
       rounds: 0,
+      truncated: false,
       withoutSymbolTable: 0,
     };
     expect({

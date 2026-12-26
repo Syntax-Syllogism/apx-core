@@ -8,10 +8,17 @@ export const renderGenerationPlan = (preview: GenerationPreview): string[] => [
   ...renderManualSteps(preview.manualSteps),
 ];
 
-/** Optional commandId retains command-specific CLI summaries without changing the JSON result shape. */
-export const renderGenerationResult = (outcome: GenerationOutcome, options: { commandId?: string } = {}): string[] => {
+/**
+ * Optional `manualStepsInResult` declares that manual steps replace the summary line when present.
+ * Optional `commandId` retains command-specific CLI summaries without changing the JSON result shape;
+ * relying on `commandId: 'generate-unitofwork'` for manual-steps-only output is deprecated.
+ */
+export const renderGenerationResult = (
+  outcome: GenerationOutcome,
+  options: { commandId?: string; manualStepsInResult?: boolean } = {}
+): string[] => {
   const lines = renderManualSteps(outcome.manualSteps);
-  if (options.commandId === 'generate-unitofwork' && outcome.manualSteps) return lines;
+  if ((options.manualStepsInResult ?? options.commandId === 'generate-unitofwork') && outcome.manualSteps) return lines;
   lines.push(
     options.commandId === 'generate' && outcome.wouldCreate
       ? `Dry-run planned ${outcome.wouldCreate.length} files.`

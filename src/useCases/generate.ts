@@ -48,7 +48,8 @@ const writeUseCase = <S extends z.ZodType>(
     conn: Connection | undefined,
     options: z.output<S>,
     ctx?: ApxUseCaseContext
-  ) => BuiltGeneration | Promise<BuiltGeneration>
+  ) => BuiltGeneration | Promise<BuiltGeneration>,
+  capabilities?: Pick<CommandDescriptor, 'manualStepsInResult'>
 ): WriteUseCase<S, GenerationPreview, GenerationOutcome> => {
   const descriptor: CommandDescriptor<S> = {
     id,
@@ -58,6 +59,9 @@ const writeUseCase = <S extends z.ZodType>(
     optionsSchema,
     group: 'generate',
     destructive: false,
+    ...(capabilities?.manualStepsInResult !== undefined
+      ? { manualStepsInResult: capabilities.manualStepsInResult }
+      : {}),
   };
   return {
     kind: 'write',
@@ -159,7 +163,8 @@ export const generateUnitOfWork = writeUseCase(
       plan: buildUnitOfWorkPlan({ ...inputs, bindingSequenceValue: options.bindingSequence }),
       ...(options.flavor === 'fflib' ? { manualSteps: manualSteps(inputs.view.apiName) } : {}),
     };
-  }
+  },
+  { manualStepsInResult: true }
 );
 export const generateService = writeUseCase(
   'generate-service',

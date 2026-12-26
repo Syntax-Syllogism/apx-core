@@ -1,6 +1,7 @@
 {
   "scanned": 8,
   "rounds": 50,
+  "truncated": true,
   "withoutSymbolTable": 2,
   "bindingSources": [
     {

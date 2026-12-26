@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from 'chai';
+import { MAX_ROUNDS } from '../../src/dead/classify.js';
 import { renderDeadCodeReport } from '../../src/render/dead.js';
 import { renderTable } from '../../src/render/table.js';
 import type { ComponentRef, DeadClassFinding, DeadCodeResult } from '../../src/dead/types.js';
@@ -109,7 +110,7 @@ describe('dead report rendering', () => {
   it('uses manifest snapshot counts and renders excluded classes with blocking referrers', () => {
     const manifest = {
       members: ['OnlyIncluded'],
-      excluded: [{ name: 'BlockedDead', blockedBy: [ref('WeatherService')] }],
+      excluded: [{ name: 'BlockedDead', reason: 'referrer' as const, blockedBy: [ref('WeatherService')] }],
       destructiveChangesXml: '<Package/>',
       packageXml: '<Package/>',
     };
@@ -120,6 +121,8 @@ describe('dead report rendering', () => {
     expect(report).to.contain('Would write a destructive manifest for 1 classes to /project/dead-code');
     expect(report).to.contain('Warning: 1 class(es) were excluded from the destructive manifest');
     expect(report).to.contain('EXCLUDED FROM MANIFEST');
+    expect(report).to.contain('Reason');
+    expect(report).to.contain('referrer');
     expect(report).to.contain('BlockedDead');
     expect(report).to.contain('WeatherService');
 
@@ -131,12 +134,13 @@ describe('dead report rendering', () => {
       retained: [],
       manifest: {
         members: [],
-        excluded: [{ name: 'BlockedDead', blockedBy: [ref('WeatherService')] }],
+        excluded: [{ name: 'BlockedDead', reason: 'di-risk' as const, blockedBy: [] }],
         destructiveChangesXml: '<Package/>',
         packageXml: '<Package/>',
       },
     });
     expect(emptyWritten).to.contain('EXCLUDED FROM MANIFEST');
+    expect(emptyWritten).to.contain('di-risk');
     expect(emptyWritten).not.to.contain('No dead classes found.');
   });
 
@@ -153,5 +157,13 @@ describe('dead report rendering', () => {
     expect(report).to.contain('Would write a destructive manifest for 1 classes to /project/dead-code');
     expect(report).not.to.contain('excluded from the destructive manifest');
     expect(report).not.to.contain('EXCLUDED FROM MANIFEST');
+  });
+
+  it('warns on max rounds only when the result is marked truncated', () => {
+    const converged = renderDeadCodeReport({ ...result, rounds: MAX_ROUNDS });
+    expect(converged).not.to.contain(`Cascade stopped at the ${MAX_ROUNDS}-round safety limit`);
+
+    const truncated = renderDeadCodeReport({ ...result, rounds: MAX_ROUNDS, truncated: true });
+    expect(truncated).to.contain(`Warning: Cascade stopped at the ${MAX_ROUNDS}-round safety limit`);
   });
 });

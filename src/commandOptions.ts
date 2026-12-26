@@ -130,7 +130,14 @@ export const deadOptionsSchema = z
       false
     ),
     includeSuppressed: boolean('Include suppressed').default(false),
+    includeRisky: field(z.boolean(), {
+      kind: 'boolean',
+      label: 'Include DI-risk classes',
+      dependsOn: 'destructiveManifest',
+    }).default(false),
     ignore: strings('Ignore patterns').default([]),
+    includeEntryInterfaces: strings('Include entry interfaces').default([]),
+    excludeEntryInterfaces: strings('Exclude entry interfaces').default([]),
   })
   .superRefine((options, ctx) => {
     if (!options.classes)

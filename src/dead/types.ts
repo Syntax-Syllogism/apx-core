@@ -67,6 +67,7 @@ export type DeadCodeResult = {
   wouldWrite?: string[];
   staleFiles?: string[];
   incompleteDependencyTargets?: string[];
+  truncated?: boolean;
 };
 
 export type QueryResult<T> = { records: T[]; done: boolean; totalSize: number };

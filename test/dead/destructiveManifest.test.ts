@@ -156,8 +156,16 @@ describe('writeDestructiveManifest', () => {
     const manifest = renderManifest(findings, '62.0', true);
     expect(manifest.members).to.deep.equal(['OldHelper']);
     expect(manifest.excluded).to.deep.equal([
-      { name: 'BlockedDead', blockedBy: [{ id: '2', name: 'WeatherService', type: 'ApexClass' }] },
-      { name: 'CascadedDead', blockedBy: [{ id: '10', name: 'BlockedDead', type: 'ApexClass' }] },
+      {
+        name: 'BlockedDead',
+        reason: 'referrer',
+        blockedBy: [{ id: '2', name: 'WeatherService', type: 'ApexClass' }],
+      },
+      {
+        name: 'CascadedDead',
+        reason: 'referrer',
+        blockedBy: [{ id: '10', name: 'BlockedDead', type: 'ApexClass' }],
+      },
     ]);
   });
 
@@ -202,6 +210,7 @@ describe('writeDestructiveManifest', () => {
     const expected = [
       {
         name: 'A',
+        reason: 'referrer',
         blockedBy: [
           { id: '21', name: 'B', type: 'ApexClass' },
           { id: '4', name: 'Retained', type: 'ApexClass' },
@@ -209,6 +218,7 @@ describe('writeDestructiveManifest', () => {
       },
       {
         name: 'B',
+        reason: 'referrer',
         blockedBy: [
           { id: '20', name: 'A', type: 'ApexClass' },
           { id: '4', name: 'Retained', type: 'ApexClass' },
@@ -242,7 +252,51 @@ describe('writeDestructiveManifest', () => {
     const manifest = renderManifest(findings, '62.0', false);
     expect(manifest.members).to.deep.equal(['OldHelper', 'WeatherService', 'WeatherServiceTest']);
     expect(manifest.excluded).to.deep.equal([
-      { name: 'BlockedDead', blockedBy: [{ id: '4', name: 'Retained', type: 'ApexClass' }] },
+      {
+        name: 'BlockedDead',
+        reason: 'referrer',
+        blockedBy: [{ id: '4', name: 'Retained', type: 'ApexClass' }],
+      },
     ]);
+  });
+
+  it('excludes DI-risk findings by default, blocks downstream classes, and records the reason', () => {
+    const findings = result();
+    findings.dead = [
+      {
+        id: '30',
+        name: 'InjectedImpl',
+        bucket: 'dead',
+        round: 1,
+        reason: 'no inbound references',
+        risk: 'di',
+        riskDetail: 'implements IAccountService, no binding found',
+        referrers: [],
+      },
+      {
+        id: '31',
+        name: 'Downstream',
+        bucket: 'dead',
+        round: 2,
+        reason: 'no inbound references',
+        referrers: [{ id: '30', name: 'InjectedImpl', type: 'ApexClass' }],
+        inboundReferrers: [{ id: '30', name: 'InjectedImpl', type: 'ApexClass' }],
+      },
+      { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
+    ];
+    const manifest = renderManifest(findings, '62.0', true);
+    expect(manifest.members).to.deep.equal(['OldHelper']);
+    expect(manifest.excluded).to.deep.equal([
+      {
+        name: 'Downstream',
+        reason: 'referrer',
+        blockedBy: [{ id: '30', name: 'InjectedImpl', type: 'ApexClass' }],
+      },
+      { name: 'InjectedImpl', reason: 'di-risk', blockedBy: [] },
+    ]);
+
+    const included = renderManifest(findings, '62.0', true, true);
+    expect(included.members).to.deep.equal(['Downstream', 'InjectedImpl', 'OldHelper']);
+    expect(included.excluded).to.deep.equal([]);
   });
 });

@@ -37,6 +37,8 @@ export type CommandDescriptor<S extends z.ZodType = z.ZodType> = {
   destructive: boolean;
   requiresOrg: OrgRequirement;
   optionsSchema: S;
+  /** Declares that the command's result carries manual steps, so renderers print only those steps and callers should pass manualSteps through in JSON output. */
+  manualStepsInResult?: boolean;
 };
 export type ReadUseCase<S extends z.ZodType, R> = {
   kind: 'read';

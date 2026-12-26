@@ -9,6 +9,7 @@ export type ManifestOptions = {
   apiVersion: string;
   deadOnly: boolean;
   dryRun: boolean;
+  includeRisky?: boolean;
 };
 
 export type ManifestResult = {
@@ -20,15 +21,26 @@ export type ManifestResult = {
 
 export type ExcludedManifestMember = {
   name: string;
+  reason: 'di-risk' | 'referrer';
   blockedBy: ComponentRef[];
 };
 
 const selectManifestMembers = (
   result: DeadCodeResult,
-  deadOnly: boolean
+  deadOnly: boolean,
+  includeRisky = false
 ): { members: DeadClassFinding[]; excluded: ExcludedManifestMember[] } => {
   const findings = deadOnly ? result.dead : [...result.dead, ...result.testOnly, ...result.testOfDead];
   const byId = new Map(findings.map((finding) => [finding.id, finding]));
+  const diRiskIds = new Set<string>();
+  if (!includeRisky) {
+    for (const finding of findings) {
+      if (finding.risk === 'di') {
+        byId.delete(finding.id);
+        diRiskIds.add(finding.id);
+      }
+    }
+  }
   let changed: boolean;
   do {
     changed = false;
@@ -42,10 +54,13 @@ const selectManifestMembers = (
   } while (changed);
   const excluded: ExcludedManifestMember[] = findings
     .filter((finding) => !byId.has(finding.id))
-    .map((finding) => ({
-      name: finding.name,
-      blockedBy: (finding.inboundReferrers ?? finding.referrers).filter((ref) => !byId.has(ref.id)),
-    }))
+    .map(
+      (finding): ExcludedManifestMember => ({
+        name: finding.name,
+        reason: diRiskIds.has(finding.id) ? 'di-risk' : 'referrer',
+        blockedBy: (finding.inboundReferrers ?? finding.referrers).filter((ref) => !byId.has(ref.id)),
+      })
+    )
     .sort((left, right) => left.name.localeCompare(right.name));
   return {
     members: [...byId.values()].sort((left, right) => left.name.localeCompare(right.name)),
@@ -53,8 +68,8 @@ const selectManifestMembers = (
   };
 };
 
-export const membersFor = (result: DeadCodeResult, deadOnly: boolean): DeadClassFinding[] =>
-  selectManifestMembers(result, deadOnly).members;
+export const membersFor = (result: DeadCodeResult, deadOnly: boolean, includeRisky = false): DeadClassFinding[] =>
+  selectManifestMembers(result, deadOnly, includeRisky).members;
 
 export const renderDestructiveChanges = (
   members: string[],
@@ -80,7 +95,7 @@ export const writeDestructiveManifest = async (
   options: ManifestOptions
 ): Promise<ManifestResult> =>
   writeRenderedManifest(
-    renderManifest(result, options.apiVersion, options.deadOnly),
+    renderManifest(result, options.apiVersion, options.deadOnly, options.includeRisky ?? false),
     options.outputBase,
     options.dryRun
   );
@@ -92,7 +107,12 @@ export type RenderedDeadManifest = {
   excluded: ExcludedManifestMember[];
 };
 
-export const renderManifest = (result: DeadCodeResult, apiVersion: string, deadOnly: boolean): RenderedDeadManifest => {
+export const renderManifest = (
+  result: DeadCodeResult,
+  apiVersion: string,
+  deadOnly: boolean,
+  includeRisky = false
+): RenderedDeadManifest => {
   if (!deadOnly) {
     const ids = new Set([...result.dead, ...result.testOnly, ...result.testOfDead].map(({ id }) => id));
     for (const finding of result.testOnly) {
@@ -103,7 +123,7 @@ export const renderManifest = (result: DeadCodeResult, apiVersion: string, deadO
       }
     }
   }
-  const selection = selectManifestMembers(result, deadOnly);
+  const selection = selectManifestMembers(result, deadOnly, includeRisky);
   const members = selection.members.map(({ name }) => name);
   return {
     members,

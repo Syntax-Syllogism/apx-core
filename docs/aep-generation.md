@@ -51,8 +51,11 @@ Aggregate fflib unit-of-work selection also includes the manual steps.
 Dry runs belong to callers: map the preview to `{ baseDir, created: [], skipped:
 [], wouldCreate: files.map(f => f.absolutePath), manualSteps? }`. The CLI's summary
 text differs from `renderGenerationPlan`, which lists paths and statuses for UI
-previews. Use `renderGenerationResult(outcome, { commandId })` for CLI summaries
-and command-specific binding reminders. Neither renderer prints anything.
+previews. Use `renderGenerationResult(outcome, { commandId, manualStepsInResult })`
+for CLI summaries and command-specific binding reminders. Setting
+`manualStepsInResult: true` prints only manual steps when they are present
+(relying on `commandId: 'generate-unitofwork'` alone is deprecated). Neither
+renderer prints anything.
 
 ## Describe, names and paths
 
@@ -126,7 +129,7 @@ The exact path and content fixtures under `test/fixtures/golden/` cover each
 supported builder and flavor. Refresh them after an intentional output change.
 
 ```sh
-UPDATE_GOLDEN=1 TS_NODE_PROJECT=test/tsconfig.json npx mocha test/aep/artifactGoldens.test.ts
+UPDATE_GOLDEN=1 npx mocha test/aep/artifactGoldens.test.ts
 ```
 
 ## Apply a plan

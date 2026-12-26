@@ -133,7 +133,8 @@ export type {
   DeadConnection,
 } from './dead/types.js';
 export { fetchClassInventory } from './dead/inventory.js';
-export { scanBindings, type BindingScan } from './dead/bindings.js';
+export { scanBindings, type BindingScan, BINDING_SOURCES } from './dead/bindings.js';
+export { ENTRY_METHOD_ANNOTATIONS, ENTRY_INTERFACES } from './dead/entryPoints.js';
 export { fetchDependencyGraph, type DependencyGraph } from './dead/dependencies.js';
 export { MAX_ROUNDS, classifyClasses } from './dead/classify.js';
 

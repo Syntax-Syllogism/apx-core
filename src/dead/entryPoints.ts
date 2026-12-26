@@ -13,6 +13,9 @@ export const ENTRY_METHOD_ANNOTATIONS = [
   'HttpDelete',
 ] as const;
 
+// Platform entry points that Salesforce invokes through Setup, metadata, or runtime contracts.
+// Sourced from Salesforce's documented Apex interfaces and captured Tooling API symbol tables;
+// qualified/unqualified aliases match the names those symbol tables report.
 export const ENTRY_INTERFACES = [
   'Database.Batchable',
   'Database.InstallHandler',
@@ -32,7 +35,35 @@ export const ENTRY_INTERFACES = [
   'Iterable',
   'System.Iterator',
   'Iterator',
+  'Auth.SamlJitHandler',
+  'Auth.AuthProviderPlugin',
+  'Auth.ConfigurableSelfRegHandler',
+  'Site.UrlRewriter',
+  'Metadata.DeployCallback',
+  'Support.EmailTemplateSelector',
+  'QuickAction.QuickActionDefaultsHandler',
+  'System.SandboxPostCopy',
 ] as const;
+
+export type EntryInterfaces = {
+  include?: readonly string[];
+  exclude?: readonly string[];
+};
+
+const normalizeInterface = (name: string): string => name.split('<')[0].trim().toLowerCase();
+
+const resolveEntryInterfaces = (config?: EntryInterfaces): Set<string> => {
+  const resolved = new Set(ENTRY_INTERFACES.map(normalizeInterface).filter((name) => name.length > 0));
+  for (const name of config?.include ?? []) {
+    const normalized = normalizeInterface(name);
+    if (normalized) resolved.add(normalized);
+  }
+  for (const name of config?.exclude ?? []) {
+    const normalized = normalizeInterface(name);
+    if (normalized) resolved.delete(normalized);
+  }
+  return resolved;
+};
 
 const hasAnnotation = (annotations: Array<{ name: string }>, expected: string): boolean =>
   annotations.some((annotation) => annotation.name === expected);
@@ -42,21 +73,19 @@ export const isTestClass = (symbolTable: SymbolTable | null, name: string): bool
   return /^Test/i.test(name) || /Test$/i.test(name);
 };
 
-const entryInterfaces = new Set(ENTRY_INTERFACES.map((name) => name.toLowerCase()));
-
-const interfaceEntryPoint = (interfaces: string[]): string | null => {
+const interfaceEntryPoint = (interfaces: string[], entryInterfaces: ReadonlySet<string>): string | null => {
   for (const iface of interfaces) {
     // Tooling API strips type arguments; also accept qualified generic names from other callers.
-    const normalized = iface.split('<')[0].trim().toLowerCase();
+    const normalized = normalizeInterface(iface);
     if (entryInterfaces.has(normalized)) return `implements ${iface}`;
   }
   return null;
 };
 
-const findEntryPoint = (symbolTable: SymbolTable): string | null => {
+const findEntryPoint = (symbolTable: SymbolTable, entryInterfaces: ReadonlySet<string>): string | null => {
   if (symbolTable.tableDeclaration.modifiers.includes('global')) return 'global class';
   if (hasAnnotation(symbolTable.tableDeclaration.annotations, 'RestResource')) return '@RestResource';
-  const interfaceReason = interfaceEntryPoint(symbolTable.interfaces);
+  const interfaceReason = interfaceEntryPoint(symbolTable.interfaces, entryInterfaces);
   if (interfaceReason) return interfaceReason;
 
   for (const method of symbolTable.methods) {
@@ -73,7 +102,7 @@ const findEntryPoint = (symbolTable: SymbolTable): string | null => {
   }
 
   for (const innerClass of symbolTable.innerClasses) {
-    const reason = findEntryPoint(innerClass);
+    const reason = findEntryPoint(innerClass, entryInterfaces);
     if (reason) return reason;
   }
   return null;
@@ -81,10 +110,12 @@ const findEntryPoint = (symbolTable: SymbolTable): string | null => {
 
 export const detectEntryPoint = (
   symbolTable: SymbolTable | null,
-  symbolTablesByName?: ReadonlyMap<string, SymbolTable | null>
+  symbolTablesByName?: ReadonlyMap<string, SymbolTable | null>,
+  entryInterfaceConfig?: EntryInterfaces
 ): string | null => {
   if (!symbolTable) return null;
-  const own = findEntryPoint(symbolTable);
+  const entryInterfaces = resolveEntryInterfaces(entryInterfaceConfig);
+  const own = findEntryPoint(symbolTable, entryInterfaces);
   if (own || !symbolTablesByName) return own;
   const visitedNames = new Set<string>();
   const visitedTables = new Set<SymbolTable>([symbolTable]);
@@ -99,7 +130,7 @@ export const detectEntryPoint = (
     if (!parentTable || visitedTables.has(parentTable)) break;
     visitedTables.add(parentTable);
     chain.push(parentName);
-    const inherited = findEntryPoint(parentTable);
+    const inherited = findEntryPoint(parentTable, entryInterfaces);
     if (inherited) return `extends ${chain.join(' -> ')}: ${inherited}`;
     current = parentTable;
   }

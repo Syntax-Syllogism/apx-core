@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
+### Added
+
+- Exported `ENTRY_METHOD_ANNOTATIONS`, `ENTRY_INTERFACES`, and `BINDING_SOURCES` from the public entry point so callers can reuse the dead-code classifier's default rule lists instead of copying them
+- Added optional `CommandDescriptor.manualStepsInResult` (set to `true` on `generateUnitOfWork`) and optional `manualStepsInResult` on `renderGenerationResult`
+- Added optional `truncated` flag to dead-code results, set when analysis stops at the round limit with classes still pending
+- Added optional `entryInterfaces` include/exclude overrides to dead-code classification, so callers can add or remove entry-point interfaces
+- Excluded destructive-manifest entries now include a `reason` (`di-risk` or `referrer`) explaining why the class was left out
+
+### Fixed
+
+- Destructive manifests now exclude DI-risk classes by default, so they are no longer listed for deletion
+- Eight more Salesforce platform interfaces are recognized as entry points, so classes implementing them are no longer reported as dead: `Auth.SamlJitHandler`, `Auth.AuthProviderPlugin`, `Auth.ConfigurableSelfRegHandler`, `Site.UrlRewriter`, `Metadata.DeployCallback`, `Support.EmailTemplateSelector`, `QuickAction.QuickActionDefaultsHandler`, and `System.SandboxPostCopy`. Expect fewer dead-code findings for these classes
+- The max-rounds dead-code warning now appears only when analysis was actually truncated, instead of whenever the round limit was reached
+
+### Deprecated
+
+- Using `commandId: 'generate-unitofwork'` for manual-steps-only rendering is deprecated
+
 ## [0.5.0] - 2026-12-24
 
 ### Added
@@ -16,11 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Enforced single-interior-underscore validation for Apex type names and prefixes (rejecting consecutive and trailing underscores such as `Foo__Bar`, `Foo_`, and `ax_`) with `invalid-identifier` (breaking for previously accepted invalid inputs)
+- Updated dead-code classification and destructive manifest selection: entry points inherited through `parentClass` chains are now detected, classes bound through `PlatformEvents_Subscription__mdt` are treated as live, test pairing is disabled when dependency data is incomplete, and classes still referenced outside the manifest are excluded from it and listed in the manifest's `excluded` entries
 
 ### Fixed
 
 - Pinned the minimatch dependency override to 11.0.22
-- Resolved outstanding apx-core tech-debt findings TD-008 and TD-014 through TD-024
+- Detected inherited entry points through `parentClass` chains
+- Treated `PlatformEvents_Subscription__mdt` consumers as bound during dead-code analysis
+- Disabled test pairing when dependency data is truncated
+- Long object names no longer caused unrelated generation artifacts to fail validation
 
 ### Security
 

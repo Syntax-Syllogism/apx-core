@@ -60,14 +60,23 @@ export const dead: ReadUseCase<typeof deadOptionsSchema, DeadUseCaseResult> = {
     );
     startProgress(ctx, 'classify');
     const result: DeadUseCaseResult = {
-      ...classifyClasses({ candidates, ...graph, boundClasses: bindings.boundClasses, ignorePatterns: parsed.ignore }),
+      ...classifyClasses({
+        candidates,
+        ...graph,
+        boundClasses: bindings.boundClasses,
+        ignorePatterns: parsed.ignore,
+        entryInterfaces: {
+          include: parsed.includeEntryInterfaces,
+          exclude: parsed.excludeEntryInterfaces,
+        },
+      }),
       bindingSources: bindings.reports,
     };
     if (parsed.destructiveManifest) {
       startProgress(ctx, 'manifest');
       const apiVersion = await resolveApiVersion({ conn: connection, explicit: parsed.apiVersion });
       checkCancelled(ctx);
-      result.manifest = renderManifest(result, apiVersion, parsed.deadOnly);
+      result.manifest = renderManifest(result, apiVersion, parsed.deadOnly, parsed.includeRisky);
     }
     checkCancelled(ctx);
     return result;

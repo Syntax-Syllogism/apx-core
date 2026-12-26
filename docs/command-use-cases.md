@@ -3,7 +3,8 @@
 Import through `@syntax-syllogism/apx-core`. `useCases` is a registry keyed by
 stable use-case ID; `commandDescriptors` is an array of the same descriptors.
 Each descriptor provides `id`, `cliId`, `title`, `group`, `destructive`,
-`requiresOrg` and a zod `optionsSchema`. All current descriptors have
+`requiresOrg` and a zod `optionsSchema`, plus optional `manualStepsInResult`
+(set to `true` on `generate-unitofwork`). All current descriptors have
 `destructive: false`: generation writes local files, and dead-code analysis
 does not delete or deploy anything.
 
@@ -64,9 +65,12 @@ methods, field injection, actions and criteria use AT4DX. Output folders default
 to `generated-files`. Field injection has no API-version option. Aggregate
 generation defaults its selection flags to false and requires at least one of
 `selector`, `domain` or `unitOfWork`. Dead analysis requires `classes: true`;
-`deadOnly` is accepted without `destructiveManifest` but has no effect unless
-a manifest is requested. `fields` and `ignore` are lists of trimmed, nonempty
-strings. Generation schemas validate identifiers used in paths. API version and
+`deadOnly` and `includeRisky` are accepted without `destructiveManifest` but
+have no effect unless a manifest is requested. `fields`, `ignore`,
+`includeEntryInterfaces` and `excludeEntryInterfaces` are lists of trimmed,
+nonempty strings. `includeEntryInterfaces` adds project-specific entry-point
+interfaces and `excludeEntryInterfaces` removes defaults; `exclude` wins on a
+conflict. Generation schemas validate identifiers used in paths. API version and
 binding sequence use numeric strings.
 
 Invalid input throws `ZodError`. Empty aggregate selection throws `ZodError`
@@ -87,6 +91,9 @@ progress phases and cancellation results.
 Renderers return values for callers to present: generation renderers return
 `string[]`, `renderDeadCodeReport` returns a string,
 `renderDeadCodeReportBlocks` returns typed report blocks, and `describeError` returns
-`{ title, detail? }`. They do not print or add ANSI styling. Pass a stable registry
-ID as the generation result renderer's `commandId` for command-specific summaries
-and binding reminders.
+`{ title, detail? }`. They do not print or add ANSI styling. For a descriptor with
+`manualStepsInResult: true`, the human summary prints only the manual steps when
+present, so callers should also pass `manualSteps` through in JSON output. Pass
+the descriptor's value to `renderGenerationResult` (falling back to
+`commandId: 'generate-unitofwork'` is deprecated), and pass a stable registry ID
+as `commandId` for other command-specific summaries and binding reminders.
