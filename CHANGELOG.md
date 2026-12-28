@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- Exported `getErrorCause`, `isOptionsValidationError` and the `APX_ERROR_CODES` list, so callers no longer need to read `error.data` or match error names
+- Added `removalGroups` to dead-code results, grouping findings that are safe to delete only together, and exported the `RemovalGroup` and `DeadFetchOptions` types
+- Added a `concurrency` option (default 4) to `fetchClassInventory`, `fetchDependencyGraph` and the `dead` use case
+
+### Changed
+
+- **Breaking:** `DeadCodeResult` now requires `removalGroups`
+- **Breaking:** removed the `test-pairing-invariant` error code and added `invalid-concurrency`
+
+### Fixed
+
+- Destructive manifests no longer select a paired test when its subjects are excluded
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

@@ -25,6 +25,11 @@ export type ExcludedManifestMember = {
   blockedBy: ComponentRef[];
 };
 
+/**
+ * Take classification's removal groups whole. A group is selected when all of its
+ * members are selectable and every group it requires was selected; `requires`
+ * only points backwards, so one pass is enough.
+ */
 const selectManifestMembers = (
   result: DeadCodeResult,
   deadOnly: boolean,
@@ -32,39 +37,45 @@ const selectManifestMembers = (
 ): { members: DeadClassFinding[]; excluded: ExcludedManifestMember[] } => {
   const findings = deadOnly ? result.dead : [...result.dead, ...result.testOnly, ...result.testOfDead];
   const byId = new Map(findings.map((finding) => [finding.id, finding]));
-  const diRiskIds = new Set<string>();
-  if (!includeRisky) {
-    for (const finding of findings) {
-      if (finding.risk === 'di') {
-        byId.delete(finding.id);
-        diRiskIds.add(finding.id);
-      }
-    }
-  }
-  let changed: boolean;
-  do {
-    changed = false;
-    for (const [id, finding] of byId) {
-      const refs = finding.inboundReferrers ?? finding.referrers;
-      if (refs.some((ref) => !byId.has(ref.id))) {
-        byId.delete(id);
-        changed = true;
-      }
-    }
-  } while (changed);
-  const excluded: ExcludedManifestMember[] = findings
-    .filter((finding) => !byId.has(finding.id))
-    .map(
-      (finding): ExcludedManifestMember => ({
-        name: finding.name,
-        reason: diRiskIds.has(finding.id) ? 'di-risk' : 'referrer',
-        blockedBy: (finding.inboundReferrers ?? finding.referrers).filter((ref) => !byId.has(ref.id)),
-      })
-    )
-    .sort((left, right) => left.name.localeCompare(right.name));
+  const isDiRisk = (finding: DeadClassFinding): boolean => !includeRisky && finding.risk === 'di';
+  const selectable = ({ id }: DeadClassFinding): boolean => {
+    const finding = byId.get(id);
+    return finding !== undefined && !isDiRisk(finding);
+  };
+
+  const selectedGroups = new Set<number>();
+  const memberIds = new Set<string>();
+  const subjectsById = new Map<string, DeadClassFinding[]>();
+  result.removalGroups.forEach(({ subjects, tests, requires }, index) => {
+    const group = [...subjects, ...tests];
+    for (const { id } of group) subjectsById.set(id, subjects);
+    if (!group.every(selectable) || !requires.every((required) => selectedGroups.has(required))) return;
+    selectedGroups.add(index);
+    for (const { id } of group) memberIds.add(id);
+  });
+
+  const blockers = (finding: DeadClassFinding): ComponentRef[] => {
+    const outside = (finding.inboundReferrers ?? finding.referrers).filter((ref) => !memberIds.has(ref.id));
+    if (outside.length || isDiRisk(finding)) return outside;
+    // Nothing outside refers to it: it is held back by the subjects it can only be removed with.
+    return (subjectsById.get(finding.id) ?? [])
+      .filter(({ id }) => id !== finding.id)
+      .map(({ id, name }) => ({ id, name, type: 'ApexClass' }));
+  };
+  const byName = (left: { name: string }, right: { name: string }): number => left.name.localeCompare(right.name);
+  const all = [...byId.values()];
   return {
-    members: [...byId.values()].sort((left, right) => left.name.localeCompare(right.name)),
-    excluded,
+    members: all.filter(({ id }) => memberIds.has(id)).sort(byName),
+    excluded: all
+      .filter(({ id }) => !memberIds.has(id))
+      .map(
+        (finding): ExcludedManifestMember => ({
+          name: finding.name,
+          reason: isDiRisk(finding) ? 'di-risk' : 'referrer',
+          blockedBy: blockers(finding),
+        })
+      )
+      .sort(byName),
   };
 };
 
@@ -113,16 +124,6 @@ export const renderManifest = (
   deadOnly: boolean,
   includeRisky = false
 ): RenderedDeadManifest => {
-  if (!deadOnly) {
-    const ids = new Set([...result.dead, ...result.testOnly, ...result.testOfDead].map(({ id }) => id));
-    for (const finding of result.testOnly) {
-      if (finding.referrers.some(({ id }) => !ids.has(id))) {
-        throw new ApxError('test-pairing-invariant', `Test pairing invariant failed for ${finding.name}.`, {
-          name: finding.name,
-        });
-      }
-    }
-  }
   const selection = selectManifestMembers(result, deadOnly, includeRisky);
   const members = selection.members.map(({ name }) => name);
   return {

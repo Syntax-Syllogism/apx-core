@@ -46,6 +46,16 @@ export type DeadClassFinding = {
   blockedBy?: ComponentRef[];
 };
 
+/** Findings that are safe to delete only together. */
+export type RemovalGroup = {
+  /** The `dead` or `testOnly` findings being removed. */
+  subjects: DeadClassFinding[];
+  /** The `testOfDead` findings paired with them. */
+  tests: DeadClassFinding[];
+  /** Indexes of earlier `removalGroups` entries that hold referrers of this group and must be removed too. */
+  requires: number[];
+};
+
 export type BindingSourceReport = {
   object: string;
   available: boolean;
@@ -60,6 +70,8 @@ export type DeadCodeResult = {
   testOfDead: DeadClassFinding[];
   retained: DeadClassFinding[];
   suppressed: DeadClassFinding[];
+  /** Every `dead`, `testOnly` and `testOfDead` finding, grouped for removal in dependency order. */
+  removalGroups: RemovalGroup[];
   bindingSources: BindingSourceReport[];
   withoutSymbolTable: number;
   manifestDir?: string;

@@ -70,8 +70,10 @@ have no effect unless a manifest is requested. `fields`, `ignore`,
 `includeEntryInterfaces` and `excludeEntryInterfaces` are lists of trimmed,
 nonempty strings. `includeEntryInterfaces` adds project-specific entry-point
 interfaces and `excludeEntryInterfaces` removes defaults; `exclude` wins on a
-conflict. Generation schemas validate identifiers used in paths. API version and
-binding sequence use numeric strings.
+conflict. Dead analysis also takes `concurrency`, a positive integer (default 4,
+numeric strings accepted) limiting how many inventory or dependency batches are
+queried at once. Generation schemas validate identifiers used in paths. API
+version and binding sequence use numeric strings.
 
 Invalid input throws `ZodError`. Empty aggregate selection throws `ZodError`
 when parsing the schema directly, but `generate.plan` converts that issue to

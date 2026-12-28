@@ -1,9 +1,8 @@
-import { ZodError } from 'zod';
-import { isApxError } from '../errors.js';
+import { isApxError, isOptionsValidationError } from '../errors.js';
 
 export const describeError = (error: unknown): { title: string; detail?: string } => {
   if (isApxError(error)) return { title: error.message };
-  if (error instanceof ZodError)
+  if (isOptionsValidationError(error))
     return {
       title: error.issues[0]?.message ?? 'Invalid options.',
       ...(error.issues.length > 1

@@ -1,4 +1,5 @@
 import { ApxError } from '../errors.js';
+import { mapWithConcurrency, resolveConcurrency, type DeadFetchOptions } from './pool.js';
 import type { CandidateClass, DeadConnection, QueryResult, SymbolTable } from './types.js';
 
 const BATCH_SIZE = 200;
@@ -23,7 +24,11 @@ const completeRecords = (result: QueryResult<ApexClassRow>): ApexClassRow[] => {
   return result.records;
 };
 
-export const fetchClassInventory = async (conn: DeadConnection): Promise<CandidateClass[]> => {
+export const fetchClassInventory = async (
+  conn: DeadConnection,
+  options: DeadFetchOptions = {}
+): Promise<CandidateClass[]> => {
+  const concurrency = resolveConcurrency(options);
   const inventory = await conn.tooling.autoFetchQuery<ApexClassRow>(
     "SELECT Id, Name, NamespacePrefix FROM ApexClass WHERE NamespacePrefix = null AND Status = 'Active'"
   );
@@ -33,10 +38,8 @@ export const fetchClassInventory = async (conn: DeadConnection): Promise<Candida
   const batches = Array.from({ length: Math.ceil(rows.length / BATCH_SIZE) }, (_, index) =>
     rows.slice(index * BATCH_SIZE, (index + 1) * BATCH_SIZE).map((row) => row.Id)
   ).filter((ids) => ids.length > 0);
-  const symbolResults = await Promise.all(
-    batches.map((ids) =>
-      conn.tooling.autoFetchQuery<ApexClassRow>(`SELECT Id, SymbolTable FROM ApexClass WHERE Id IN (${quoteIds(ids)})`)
-    )
+  const symbolResults = await mapWithConcurrency(batches, concurrency, (ids) =>
+    conn.tooling.autoFetchQuery<ApexClassRow>(`SELECT Id, SymbolTable FROM ApexClass WHERE Id IN (${quoteIds(ids)})`)
   );
   for (const result of symbolResults) {
     for (const row of completeRecords(result)) symbolTables.set(row.Id, row.SymbolTable ?? null);

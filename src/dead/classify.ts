@@ -1,5 +1,5 @@
 import { describeDiShape, detectEntryPoint, isTestClass, type EntryInterfaces } from './entryPoints.js';
-import type { CandidateClass, ComponentRef, DeadClassFinding, DeadCodeResult } from './types.js';
+import type { CandidateClass, ComponentRef, DeadClassFinding, DeadCodeResult, RemovalGroup } from './types.js';
 
 export const MAX_ROUNDS = 50;
 
@@ -101,8 +101,12 @@ type ClassificationState = {
   removal: Set<string>;
 };
 
+/** IDs of one removal group, before its findings exist. */
+type PlannedGroup = { subjects: string[]; tests: string[] };
+
 type RoundPlan = {
   planned: Set<string>;
+  groups: PlannedGroup[];
   dead: Array<{ analysis: Analysis; refs: ComponentRef[]; reason: string }>;
   testOnly: Array<{ analysis: Analysis; tests: ComponentRef[] }>;
   testOfDead: Array<{ test: Analysis; subject: ComponentRef }>;
@@ -151,8 +155,9 @@ const findZeroInbound = (state: ClassificationState, planned: Set<string>): Roun
 const findTestOnly = (
   state: ClassificationState,
   planned: Set<string>
-): { testOnly: RoundPlan['testOnly']; testOfDead: RoundPlan['testOfDead'] } => {
+): Pick<RoundPlan, 'testOnly' | 'testOfDead' | 'groups'> => {
   const testOnly: RoundPlan['testOnly'] = [];
+  const planGroups: PlannedGroup[] = [];
   const testOfDead = new Map<string, RoundPlan['testOfDead'][number]>();
   const candidates = state.activeIds
     .filter((id) => !state.removal.has(id) && !planned.has(id))
@@ -191,14 +196,14 @@ const findTestOnly = (
   for (const subjects of testToSubjects.values()) {
     for (let index = 1; index < subjects.length; index += 1) union(subjects[0], subjects[index]);
   }
-  const groups = new Map<string, typeof candidates>();
+  const connected = new Map<string, typeof candidates>();
   for (const candidate of candidates) {
     const root = find(candidate.analysis.id);
-    const members = groups.get(root) ?? [];
+    const members = connected.get(root) ?? [];
     members.push(candidate);
-    groups.set(root, members);
+    connected.set(root, members);
   }
-  for (const members of groups.values()) {
+  for (const members of connected.values()) {
     const groupSubjectIds = members.map(({ analysis }) => analysis.id);
     const unionTests = uniqueRefs(members.flatMap(({ refs }) => refs));
     if (!canRemoveWithTests(state, planned, groupSubjectIds, unionTests)) continue;
@@ -207,20 +212,24 @@ const findTestOnly = (
       testOnly.push({ analysis, tests: uniqueRefs(refs) });
       planned.add(analysis.id);
     }
+    const pairedTests: string[] = [];
     for (const test of unionTests) {
       if (state.removal.has(test.id) || testOfDead.has(test.id)) continue;
       testOfDead.set(test.id, { test: state.byId.get(test.id)!, subject: primarySubject });
       planned.add(test.id);
+      pairedTests.push(test.id);
     }
+    planGroups.push({ subjects: groupSubjectIds, tests: pairedTests });
   }
-  return { testOnly, testOfDead: [...testOfDead.values()] };
+  return { testOnly, testOfDead: [...testOfDead.values()], groups: planGroups };
 };
 
 const findOrphanCycles = (
   state: ClassificationState,
   planned: Set<string>
-): { dead: RoundPlan['dead']; testOfDead: RoundPlan['testOfDead'] } => {
+): Pick<RoundPlan, 'dead' | 'testOfDead' | 'groups'> => {
   const dead: RoundPlan['dead'] = [];
+  const groups: PlannedGroup[] = [];
   const testOfDead = new Map<string, RoundPlan['testOfDead'][number]>();
   const cycleCandidates = state.activeIds.filter((id) => !state.removal.has(id) && !planned.has(id));
   for (const component of findStronglyConnectedComponents(cycleCandidates, state.outbound, state.activeSet, planned)) {
@@ -235,26 +244,32 @@ const findOrphanCycles = (
       dead.push({ analysis: state.byId.get(id)!, refs: externalRefs, reason: 'orphaned dependency cycle' });
       planned.add(id);
     }
+    const pairedTests: string[] = [];
     for (const test of tests) {
       if (state.removal.has(test.id)) continue;
+      pairedTests.push(test.id);
       testOfDead.set(test.id, {
         test: state.byId.get(test.id)!,
         subject: asComponentRef(state.byId.get(component[0])!),
       });
       planned.add(test.id);
     }
+    groups.push({ subjects: component, tests: pairedTests });
   }
-  return { dead, testOfDead: [...testOfDead.values()] };
+  return { dead, testOfDead: [...testOfDead.values()], groups };
 };
 
 const planRound = (state: ClassificationState): RoundPlan | null => {
   const planned = new Set<string>();
   const dead = findZeroInbound(state, planned);
+  const zeroInboundGroups = dead.map(({ analysis }) => ({ subjects: [analysis.id], tests: [] }));
   const testOnly = findTestOnly(state, planned);
   const cycles = findOrphanCycles(state, planned);
   dead.push(...cycles.dead);
+  // Each step only relies on what the steps before it planned, so this order is dependency order.
+  const groups: PlannedGroup[] = [...zeroInboundGroups, ...testOnly.groups, ...cycles.groups];
   const testOfDead = [...testOnly.testOfDead, ...cycles.testOfDead];
-  return planned.size ? { planned, dead, testOnly: testOnly.testOnly, testOfDead } : null;
+  return planned.size ? { planned, groups, dead, testOnly: testOnly.testOnly, testOfDead } : null;
 };
 
 const addDeadFinding = (
@@ -306,6 +321,21 @@ const appendRoundFindings = (
       subject,
     });
   }
+};
+
+const buildRemovalGroups = (planned: PlannedGroup[], findings: DeadClassFinding[]): RemovalGroup[] => {
+  const findingById = new Map(findings.map((finding) => [finding.id, finding]));
+  const groupIndexById = new Map(
+    planned.flatMap(({ subjects, tests }, index) => [...subjects, ...tests].map((id) => [id, index] as const))
+  );
+  return planned.map(({ subjects, tests }, index) => {
+    const members = (ids: string[]): DeadClassFinding[] => sortFindings(ids.map((id) => findingById.get(id)!));
+    const group = { subjects: members(subjects), tests: members(tests) };
+    const requires = [...group.subjects, ...group.tests]
+      .flatMap(({ inboundReferrers = [] }) => inboundReferrers.map(({ id }) => groupIndexById.get(id)!))
+      .filter((required) => required !== index);
+    return { ...group, requires: [...new Set(requires)].sort((left, right) => left - right) };
+  });
 };
 
 const collectInitialFindings = (
@@ -379,6 +409,7 @@ export const classifyClasses = ({
   const dead: DeadClassFinding[] = [];
   const testOnly: DeadClassFinding[] = [];
   const testOfDead: DeadClassFinding[] = [];
+  const plannedGroups: PlannedGroup[] = [];
 
   const incompleteIds = new Set(incompleteDependencyTargets);
   const { suppressedIds, pairableTests, retained, suppressed } = collectInitialFindings(
@@ -407,6 +438,7 @@ export const classifyClasses = ({
     if (!plan) break;
     rounds = round;
     for (const id of plan.planned) removal.add(id);
+    plannedGroups.push(...plan.groups);
     appendRoundFindings({ dead, testOnly, testOfDead }, plan, round);
   }
   const truncated = rounds === MAX_ROUNDS && planRound(state) !== null;
@@ -442,6 +474,7 @@ export const classifyClasses = ({
         .filter((finding) => !removal.has(finding.id))
         .map((finding) => ({ ...finding, wouldBeDead: liveInbound(state, finding.id).length === 0 }))
     ),
+    removalGroups: [],
     bindingSources: [],
     ...(incompleteIds.size && { incompleteDependencyTargets: [...incompleteIds] }),
     ...(truncated && { truncated: true }),
@@ -450,5 +483,6 @@ export const classifyClasses = ({
   for (const finding of [...dead, ...testOnly, ...testOfDead]) {
     finding.inboundReferrers = uniqueRefs((inbound.get(finding.id) ?? []).filter((ref) => ref.id !== finding.id));
   }
+  result.removalGroups = buildRemovalGroups(plannedGroups, [...dead, ...testOnly, ...testOfDead]);
   return result;
 };

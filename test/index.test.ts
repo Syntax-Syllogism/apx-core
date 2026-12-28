@@ -8,6 +8,7 @@ describe('public API', () => {
     // Update this list deliberately when the public API changes; see the
     // versioning rules in docs/design/0001-apx-core-boundaries.md.
     expect(Object.keys(api).sort()).to.deep.equal([
+      'APX_ERROR_CODES',
       'ApxError',
       'BINDING_SOURCES',
       'DEFAULT_API_VERSION',
@@ -68,7 +69,9 @@ describe('public API', () => {
       'generateServiceOptionsSchema',
       'generateUnitOfWork',
       'generateUnitOfWorkOptionsSchema',
+      'getErrorCause',
       'isApxError',
+      'isOptionsValidationError',
       'isValidOrderValue',
       'isWithinCustomMetadataNameLimit',
       'planGeneration',

@@ -3,6 +3,7 @@ import type { UiHint } from './useCase.js';
 import { DEFAULT_OUTPUT_PATH, isValidOrderValue, isWithinCustomMetadataNameLimit } from './aep/support.js';
 import { APEX_IDENTIFIER, SOBJECT_IDENTIFIER, domainProcessBindingDeveloperName } from './aep/naming/naming.js';
 import { TRIGGER_OPERATION_OPTIONS } from './aep/model/constants.js';
+import { DEFAULT_CONCURRENCY } from './dead/pool.js';
 
 const field = <T extends z.ZodType>(schema: T, ui: UiHint): T => schema.meta({ ui });
 export const file = (
@@ -31,6 +32,12 @@ const identifier = (label: string, pattern = APEX_IDENTIFIER, allowBlank = false
   );
 const decimal = (label: string): z.ZodString =>
   field(z.string().refine(isValidOrderValue, `${label} must be a numeric string.`), { kind: 'string', label });
+// Text is converted for front ends that collect the value that way; other types are not coerced.
+const positiveInteger = (label: string): z.ZodPreprocess<z.ZodNumber> =>
+  field(
+    z.preprocess((value) => (typeof value === 'string' ? Number(value) : value), z.number().int().positive()),
+    { kind: 'string', label }
+  );
 const output = { outputPath: text('Output folder', { kind: 'folder' }).default(DEFAULT_OUTPUT_PATH) };
 const common = { ...output, apiVersion: decimal('API version').optional() };
 const object = { sobject: identifier('SObject API name', SOBJECT_IDENTIFIER) };
@@ -138,6 +145,7 @@ export const deadOptionsSchema = z
     ignore: strings('Ignore patterns').default([]),
     includeEntryInterfaces: strings('Include entry interfaces').default([]),
     excludeEntryInterfaces: strings('Exclude entry interfaces').default([]),
+    concurrency: positiveInteger('Concurrent query batches').default(DEFAULT_CONCURRENCY),
   })
   .superRefine((options, ctx) => {
     if (!options.classes)

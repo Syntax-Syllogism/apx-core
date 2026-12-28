@@ -1,6 +1,13 @@
 // This file is the sole public entry point. Additions are minor releases;
 // removals and signature changes are breaking. test/index.test.ts pins keys.
-export { ApxError, isApxError, type ApxErrorCode } from './errors.js';
+export {
+  APX_ERROR_CODES,
+  ApxError,
+  isApxError,
+  getErrorCause,
+  isOptionsValidationError,
+  type ApxErrorCode,
+} from './errors.js';
 
 export {
   uiHints,
@@ -127,12 +134,14 @@ export type {
   CandidateClass,
   DeadClassFinding,
   BindingSourceReport,
+  RemovalGroup,
   DeadCodeResult,
   QueryResult,
   ToolingConnection,
   DeadConnection,
 } from './dead/types.js';
 export { fetchClassInventory } from './dead/inventory.js';
+export type { DeadFetchOptions } from './dead/pool.js';
 export { scanBindings, type BindingScan, BINDING_SOURCES } from './dead/bindings.js';
 export { ENTRY_METHOD_ANNOTATIONS, ENTRY_INTERFACES } from './dead/entryPoints.js';
 export { fetchDependencyGraph, type DependencyGraph } from './dead/dependencies.js';

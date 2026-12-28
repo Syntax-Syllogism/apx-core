@@ -52,7 +52,12 @@ const result: DeadCodeResult = {
     }),
   ],
   suppressed: Array.from({ length: 21 }, (_, index) => finding(`Suppressed${index}`, 'suppressed')),
+  removalGroups: [],
 };
+result.removalGroups = [
+  ...result.dead.map((subject) => ({ subjects: [subject], tests: [], requires: [] })),
+  { subjects: result.testOnly, tests: result.testOfDead, requires: [] },
+];
 
 describe('dead report rendering', () => {
   it('reproduces the pre-extraction apx plugin output byte for byte', async () => {

@@ -39,6 +39,47 @@ const classify = (args: {
     entryInterfaces: args.entryInterfaces,
   });
 
+/** mulberry32: a tiny seeded generator, so a failing graph can be replayed from its seed. */
+const seeded = (seed: number): (() => number) => {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const randomGraph = (seed: number) => {
+  const random = seeded(seed);
+  const chance = (probability: number): boolean => random() < probability;
+  const testTable = plainSymbol({ tableDeclaration: { annotations: [{ name: 'IsTest' }], modifiers: [] } });
+  const classes = Array.from({ length: 2 + Math.floor(random() * 6) }, (_, index) =>
+    candidate(`c${index}`, `c${index}`, plainSymbol({ interfaces: chance(0.2) ? ['IThing'] : [] }))
+  );
+  const tests = Array.from({ length: Math.floor(random() * 4) }, (_, index) =>
+    candidate(`t${index}`, `t${index}`, testTable)
+  );
+  const candidates = [...classes, ...tests];
+  const edges: Array<[string, string]> = [];
+  for (const source of classes) {
+    for (const target of classes) if (source !== target && chance(0.2)) edges.push([source.id, target.id]);
+    if (chance(0.05)) edges.push(['lwc', source.id]);
+  }
+  for (const source of tests) {
+    for (const target of classes) if (chance(0.2)) edges.push([source.id, target.id]);
+    for (const target of tests) if (source !== target && chance(0.1)) edges.push([source.id, target.id]);
+  }
+  const inbound = new Map(
+    candidates.map(({ id }) => [id, edges.filter(([, target]) => target === id).map(([source]) => ref(source))])
+  );
+  const outbound = candidates.map(({ id }): [string, ComponentRef[]] => [
+    id,
+    edges.filter(([source]) => source === id).map(([, target]) => ref(target)),
+  ]);
+  return { inbound, result: classify({ candidates, inbound: [...inbound], outbound }) };
+};
+
 describe('classifyClasses', () => {
   const testSymbol = plainSymbol({ tableDeclaration: { annotations: [{ name: 'IsTest' }], modifiers: [] } });
 
@@ -79,6 +120,75 @@ describe('classifyClasses', () => {
       });
     }
   }
+
+  it('emits closed removal groups that the manifest takes whole, over generated graphs', () => {
+    const covered = { paired: 0, multiSubject: 0, dependent: 0, partial: 0, deadOnlyMembers: 0 };
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      const { inbound, result } = randomGraph(seed);
+      const context = `seed ${seed}`;
+      const groups = result.removalGroups;
+      const idsOf = (index: number): string[] =>
+        [...groups[index].subjects, ...groups[index].tests].map(({ id }) => id);
+      const findingIds = [...result.dead, ...result.testOnly, ...result.testOfDead].map(({ id }) => id);
+      expect(groups.flatMap((_, index) => idsOf(index)).sort(), context).to.deep.equal(findingIds.sort());
+
+      groups.forEach(({ subjects, tests, requires }, index) => {
+        expect(subjects, context).not.to.be.empty;
+        expect(
+          requires.every((required) => required < index),
+          context
+        ).to.equal(true);
+        const available = new Set([index, ...requires].flatMap(idsOf));
+        for (const id of idsOf(index)) {
+          for (const referrer of inbound.get(id) ?? []) expect(available, context).to.include(referrer.id);
+        }
+        for (const test of tests) {
+          expect(
+            subjects.map(({ id }) => id),
+            context
+          ).to.include(test.subject?.id);
+        }
+        if (tests.length) covered.paired += 1;
+        if (tests.length && subjects.length > 1) covered.multiSubject += 1;
+        if (requires.length) covered.dependent += 1;
+      });
+
+      for (const deadOnly of [false, true]) {
+        for (const includeRisky of [false, true]) {
+          const manifest = renderManifest(result, '62.0', deadOnly, includeRisky);
+          const members = new Set(manifest.members);
+          // With nothing restricted every group is eligible, so none may be left out.
+          if (!deadOnly && includeRisky) {
+            expect([...manifest.members].sort(), context).to.deep.equal(
+              groups.flatMap((_, index) => idsOf(index)).sort()
+            );
+          }
+          for (const id of members) {
+            for (const referrer of inbound.get(id) ?? []) expect(members, context).to.include(referrer.id);
+          }
+          groups.forEach((_, index) => {
+            const taken = idsOf(index).filter((id) => members.has(id)).length;
+            expect(taken === 0 || taken === idsOf(index).length, `${context}: split group ${index}`).to.equal(true);
+          });
+          if (deadOnly) {
+            expect(
+              result.testOfDead.filter(({ name }) => members.has(name)),
+              context
+            ).to.deep.equal([]);
+            covered.deadOnlyMembers += members.size;
+          }
+          if (!includeRisky) {
+            expect(
+              result.dead.filter(({ name, risk }) => risk === 'di' && members.has(name)),
+              context
+            ).to.deep.equal([]);
+            if (members.size && manifest.excluded.length) covered.partial += 1;
+          }
+        }
+      }
+    }
+    for (const [shape, count] of Object.entries(covered)) expect(count, shape).to.be.greaterThan(0);
+  });
 
   it('keeps dead-only manifests closed through multiple cascade rounds', () => {
     const result = classify({

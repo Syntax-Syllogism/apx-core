@@ -34,6 +34,9 @@ Requires Node.js 22 or later. Consumers supplying a Salesforce connection need `
 | `generateOptionsSchema`, `generateSelectorOptionsSchema`, `generateDomainOptionsSchema`, `generateServiceOptionsSchema`, `generateUnitOfWorkOptionsSchema`, `generateSelectorMethodOptionsSchema`, `generateSelectorFieldInjectionOptionsSchema`, `generateActionOptionsSchema`, `generateCriteriaOptionsSchema`, `deadOptionsSchema` | Standalone command option validation, also available on each descriptor.                                                                                                                                                                                                                                                                              |
 | `ApxError`                                                                                                                                                                                                                                                                                                                            | Base class for every error apx-core throws on purpose. Carries a stable `code`, optional structured `data`, and a default English `message`.                                                                                                                                                                                                          |
 | `isApxError(error)`                                                                                                                                                                                                                                                                                                                   | Structural type guard for `ApxError`; safe across duplicate copies of this package.                                                                                                                                                                                                                                                                   |
+| `APX_ERROR_CODES`                                                                                                                                                                                                                                                                                                                     | Every stable error code, as a list to check or enumerate at runtime.                                                                                                                                                                                                                                                                                  |
+| `getErrorCause(error)`                                                                                                                                                                                                                                                                                                                | The `cause` carried by a wrapping `ApxError`, typed as `unknown`.                                                                                                                                                                                                                                                                                     |
+| `isOptionsValidationError(error)`                                                                                                                                                                                                                                                                                                     | Whether an error reports invalid command options.                                                                                                                                                                                                                                                                                                     |
 | `toDescribeView`, `describeTarget`                                                                                                                                                                                                                                                                                                    | Build a filtered describe view from raw metadata or a caller-supplied connection. The caller owns authentication.                                                                                                                                                                                                                                     |
 | `buildSObjectNames`, `buildServiceNames`, `buildSelectorMethodNames`, `buildCriteriaNames`, `buildActionNames`, `buildFieldInjectionNames`, `domainProcessBindingDeveloperName`                                                                                                                                                       | Build Apex and metadata names.                                                                                                                                                                                                                                                                                                                        |
 | `PathResolver`, `DEFAULT_LAYOUT`                                                                                                                                                                                                                                                                                                      | Resolve paths within a configurable AEP layout.                                                                                                                                                                                                                                                                                                       |
@@ -57,6 +60,7 @@ the ten inferred command options types (`GenerateOptions`, `GenerateSelectorOpti
 `GenerationManifest`, `AepCommandResult`), `SObjectDescribeView`, `ApiVersionOptions`,
 `AepLayout`, naming inputs and results, and dead-code models (`DeadConnection`,
 `CandidateClass`, `SymbolTable`, `SymbolProperty`, `ComponentRef`, `DeadClassFinding`, `DeadCodeResult`,
+`RemovalGroup`, `DeadFetchOptions`,
 `BindingScan`, `DependencyGraph`, `ManifestOptions`, `ManifestResult`) and `DeadReportBlock`.
 
 ```ts
@@ -83,31 +87,55 @@ Errors are reported as `ApxError` instances (or area-specific subclasses).
 The `code` and the shape of `data` are part of the public API; the `message`
 text is not and may be reworded in any release.
 
-| Code                     | Data                                                 | Meaning                                                                                                     |
-| ------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `org-required`           | `{ commandId }`                                      | A required-org use case received no connection.                                                             |
-| `nothing-selected`       | —                                                    | Aggregate generation selected no artifact groups.                                                           |
-| `cancelled`              | `{ created: string[] }` during apply; otherwise none | The caller aborted; completed writes remain on disk.                                                        |
-| `duplicate-path`         | `{ relativePath }`                                   | Two generation artifacts share a path.                                                                      |
-| `file-exists`            | `{ absolutePath }`                                   | The error overwrite policy refuses an existing file.                                                        |
-| `write-failed`           | `{ absolutePath, cause }`                            | An artifact or manifest could not be written.                                                               |
-| `template-missing`       | `{ artifactId, flavor }`                             | The requested artifact/flavor has no template.                                                              |
-| `template-empty`         | `{ artifactId, flavor }`                             | The renderer returned no content.                                                                           |
-| `test-pairing-invariant` | `{ name }`                                           | A test-only class is missing its paired test in the manifest.                                               |
-| `sobject-not-found`      | `{ sobject }`                                        | The describe request returned `NOT_FOUND`.                                                                  |
-| `describe-failed`        | `{ sobject, cause }`                                 | Another describe failure occurred.                                                                          |
-| `invalid-identifier`     | `{ kind, value }`                                    | An input or generated Salesforce name violates identifier or length rules.                                  |
-| `path-outside-output`    | `{ baseDir, relativePath }`                          | An artifact path is absolute, escapes the output folder, or follows a symbolic link to a target outside it. |
-| `invalid-xml-value`      | `{ value }`                                          | A value contains a character that XML 1.0 forbids.                                                          |
-| `incomplete-query`       | `{ object, totalSize, recordCount }`                 | An inventory or binding query returned incomplete data.                                                     |
+| Code                  | Data                                                 | Meaning                                                                                                     |
+| --------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `org-required`        | `{ commandId }`                                      | A required-org use case received no connection.                                                             |
+| `nothing-selected`    | —                                                    | Aggregate generation selected no artifact groups.                                                           |
+| `cancelled`           | `{ created: string[] }` during apply; otherwise none | The caller aborted; completed writes remain on disk.                                                        |
+| `duplicate-path`      | `{ relativePath }`                                   | Two generation artifacts share a path.                                                                      |
+| `file-exists`         | `{ absolutePath }`                                   | The error overwrite policy refuses an existing file.                                                        |
+| `write-failed`        | `{ absolutePath, cause }`                            | An artifact or manifest could not be written.                                                               |
+| `template-missing`    | `{ artifactId, flavor }`                             | The requested artifact/flavor has no template.                                                              |
+| `template-empty`      | `{ artifactId, flavor }`                             | The renderer returned no content.                                                                           |
+| `invalid-concurrency` | `{ concurrency }`                                    | An inventory or dependency fetch received a concurrency that is not a positive integer.                     |
+| `sobject-not-found`   | `{ sobject }`                                        | The describe request returned `NOT_FOUND`.                                                                  |
+| `describe-failed`     | `{ sobject, cause }`                                 | Another describe failure occurred.                                                                          |
+| `invalid-identifier`  | `{ kind, value }`                                    | An input or generated Salesforce name violates identifier or length rules.                                  |
+| `path-outside-output` | `{ baseDir, relativePath }`                          | An artifact path is absolute, escapes the output folder, or follows a symbolic link to a target outside it. |
+| `invalid-xml-value`   | `{ value }`                                          | A value contains a character that XML 1.0 forbids.                                                          |
+| `incomplete-query`    | `{ object, totalSize, recordCount }`                 | An inventory or binding query returned incomplete data.                                                     |
 
-Invalid command options throw `ZodError`; `describeError` returns the first issue
-as a title and any remaining issues as detail. Aggregate `generate.plan` converts
+`APX_ERROR_CODES` lists the codes above at runtime, and the `ApxErrorCode` type
+is derived from it.
+
+Invalid command options throw `ZodError`. `isOptionsValidationError` identifies
+these errors without importing zod, and `describeError` returns the first
+issue as a title and any remaining issues as detail. Aggregate `generate.plan` converts
 the empty-selection schema issue to `ApxError` with code `nothing-selected`.
 Generation use cases convert identifier schema issues to `invalid-identifier`.
 
 Describe failures retain the original error message. External query and project
 configuration errors propagate to the caller.
+
+`getErrorCause` returns the underlying failure of a `write-failed` or
+`describe-failed` error. The result is `unknown`, so narrow it before use. It is
+`undefined` when the value is not an `ApxError`, when `data` has no `cause`, and
+when the carried `cause` is itself `undefined`.
+
+```ts
+import { describeError, getErrorCause, isOptionsValidationError } from '@syntax-syllogism/apx-core';
+
+try {
+  // call an apx-core function
+} catch (error) {
+  if (isOptionsValidationError(error)) {
+    console.error(describeError(error).title);
+  } else {
+    const cause = getErrorCause(error);
+    throw cause instanceof Error ? cause : error;
+  }
+}
+```
 
 ## Versioning
 

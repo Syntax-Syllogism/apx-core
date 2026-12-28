@@ -24,8 +24,8 @@ An incomplete binding or inventory result throws `incomplete-query`.
 With `destructiveManifest: true`, the result adds `manifest: {
 destructiveChangesXml, packageXml, members, excluded }`. Each `excluded` entry
 records the dropped class `name`, its `reason` (`di-risk` or `referrer`), and
-its blocking `blockedBy` references. Member selection retains the existing
-test-pairing invariant and honors `deadOnly` and `includeRisky` (default
+its blocking `blockedBy` references. Member selection takes classification's
+removal groups whole and honors `deadOnly` and `includeRisky` (default
 `false`); without a manifest, `deadOnly` and `includeRisky` are accepted and
 ignored. The XML uses explicit API version, connection version, then the
 default. No output path is resolved while reading, so analysis works without a
@@ -50,9 +50,18 @@ blank line after each table, without ANSI styling.
 
 ## Inventory, bindings and graph
 
-`fetchClassInventory(conn)` fetches active Apex classes without a namespace,
-then fetches symbol tables in concurrent batches of 200 IDs. Missing symbol
+`fetchClassInventory(conn, options?)` fetches active Apex classes without a
+namespace, then fetches symbol tables in batches of 200 IDs. Missing symbol
 tables become `null`.
+
+Both fetchers accept `{ concurrency }`, the maximum number of batches queried at
+once. It defaults to 4, must be a positive integer (otherwise
+`invalid-concurrency` is thrown before any query) and can be raised for large
+orgs. The `dead` use case takes the same `concurrency` option and passes it to
+both; there, the options schema rejects a bad value first with `ZodError`. The
+limit applies to each fetcher separately and does not cover the binding scan.
+After a failed batch no further batches are started, and the call rejects without
+waiting for batches still in flight.
 
 `scanBindings(conn)` queries the custom metadata sources exported as
 `BINDING_SOURCES` concurrently:
@@ -72,14 +81,15 @@ records source availability and record counts.
 An `INVALID_TYPE` error or an unsupported-sObject message marks a source
 unavailable; other errors propagate.
 
-`fetchDependencyGraph(conn, candidateIds)` queries `MetadataComponentDependency`
-in concurrent batches of 200 target IDs. `inbound` maps a candidate ID to its
-referrers, including non-Apex components. `outbound` maps candidate source IDs
-to the Apex classes they reference. Self references are discarded and duplicate
-references are collapsed by ID and component type. A batch reaching 2,000 rows is
-split and retried. A target that still reaches the cap on its own appears in
-`incompleteDependencyTargets`. Classification retains it and the report warns
-about the incomplete data.
+`fetchDependencyGraph(conn, candidateIds, options?)` queries
+`MetadataComponentDependency` in batches of 200 target IDs. `inbound` maps a
+candidate ID to its referrers, including non-Apex components. `outbound` maps
+candidate source IDs to the Apex classes they reference. Self references are
+discarded and duplicate references are collapsed by ID and component type. A
+batch that reaches the 2,000-row cap or returns incomplete results is split and
+retried, one half at a time within the batch's concurrency slot. A target whose
+own query is still incomplete appears in `incompleteDependencyTargets`.
+Classification retains it and the report warns about the incomplete data.
 
 ## Classification
 
@@ -135,6 +145,14 @@ Results are sorted by class name.
 | `retained`   | Candidate blocked by surviving references through tests or incomplete dependency data.                    |
 | `suppressed` | Remaining bound classes, entry points and tests; `wouldBeDead` indicates no surviving inbound references. |
 
+Classification alone decides what is safe to delete together.
+`removalGroups` partitions every `dead`, `testOnly` and `testOfDead` finding
+into `{ subjects, tests, requires }` units: a single unreferenced class, a set of
+test-only classes with their tests, or an orphaned cycle with its tests.
+`requires` lists the indexes of earlier groups that hold referrers of the group,
+such as the caller removed in a previous cascade round. Every inbound referrer of
+a member is in its own group or a required one.
+
 These arrays do not enumerate every surviving class. `scanned` counts considered
 candidates, and `withoutSymbolTable` counts those with null symbol tables.
 Dead classes implementing interfaces or extending a parent carry `risk: 'di'`
@@ -170,18 +188,22 @@ result.bindingSources = bindings.reports;
 filesystem access. The former preserves the supplied member order.
 
 `writeDestructiveManifest(result, { outputBase, apiVersion, deadOnly, dryRun,
-includeRisky })` selects `dead` findings when `deadOnly` is true; otherwise it
-also includes `testOnly` and `testOfDead`. It deduplicates by ID, sorts by name
-and enforces that every test referrer of a `testOnly` finding is included,
-throwing `test-pairing-invariant` on failure. Findings with `risk: 'di'` are
-left out by default and recorded in `excluded` with reason `di-risk` before the
-referrer closure runs; pass `includeRisky: true` to include them. In both
-modes, it repeatedly removes members with referrers outside the manifest until
-the set is closed, recording those with reason `referrer` and their blocking
-referrers in `excluded`. A `deadOnly` manifest therefore excludes a class still
-referenced by an excluded test-only class or a DI-risk class, along with any
-downstream classes that depend on their exclusion. `renderDeadCodeReport`
-exposes the same opt-in as `includeRisky` when it recomputes a manifest count.
+includeRisky })` selects from `dead` findings when `deadOnly` is true; otherwise
+also from `testOnly` and `testOfDead`. It does not re-derive safety from the
+dependency graph: it takes each entry of `result.removalGroups` whole, and only
+when every member is selectable and every required group was taken. A member is
+not selectable when it is absent from the chosen result arrays or, unless
+`includeRisky: true`, has `risk: 'di'`. So a `deadOnly` manifest holds only
+groups without tests whose required groups also qualify, and excluding one
+member keeps its whole group and every group that requires it. A finding in no
+group is never selected. Members are deduplicated by ID and sorted by name.
+
+Dropped findings are recorded in `excluded` with reason `di-risk` for DI-risk
+findings and `referrer` otherwise. `blockedBy` lists the inbound referrers that
+are not manifest members. A paired test with no such referrer lists the
+subjects it would have been removed with. Hand-built results must supply
+`removalGroups`. `renderDeadCodeReport` exposes the same opt-in as
+`includeRisky` when it recomputes a manifest count.
 
 For an empty selection, the writer checks the two manifest paths and returns
 `{ staleFiles }` for any existing files, including in dry-run mode.

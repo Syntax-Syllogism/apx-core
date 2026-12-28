@@ -710,6 +710,36 @@ describe('command use cases', () => {
     expect(report).to.contain('TestOnlySubject');
   });
 
+  it('defaults dead concurrency to four and accepts only positive integers', () => {
+    const parse = (input: Record<string, unknown>) =>
+      dead.descriptor.optionsSchema.safeParse({ classes: true, ...input });
+    expect(dead.descriptor.optionsSchema.parse({ classes: true }).concurrency).to.equal(4);
+    expect(dead.descriptor.optionsSchema.parse({ classes: true, concurrency: 6 }).concurrency).to.equal(6);
+    // String-collecting front ends send text.
+    expect(dead.descriptor.optionsSchema.parse({ classes: true, concurrency: '2' }).concurrency).to.equal(2);
+    for (const concurrency of [0, -1, 1.5, '', 'many', true, false, null, [4], ['4'], []]) {
+      expect(parse({ concurrency }).success, JSON.stringify(concurrency)).to.equal(false);
+    }
+  });
+
+  it('flows the configured concurrency through dead.run to both fetchers', async () => {
+    const stub = stubConnection();
+    const rows = Array.from({ length: 1400 }, (_, index) => ({ Id: `01p${index}`, Name: `Class${index}` }));
+    const inFlight = { SymbolTable: 0, MetadataComponentDependency: 0 };
+    const peak = { ...inFlight };
+    stub.autoFetchQuery.callsFake(async (soql: string) => {
+      const kind = (['SymbolTable', 'MetadataComponentDependency'] as const).find((name) => soql.includes(name));
+      if (!kind) return { done: true, totalSize: rows.length, records: rows };
+      inFlight[kind] += 1;
+      peak[kind] = Math.max(peak[kind], inFlight[kind]);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight[kind] -= 1;
+      return { done: true, totalSize: 0, records: [] };
+    });
+    await dead.run(stub.conn, dead.descriptor.optionsSchema.parse({ classes: true, concurrency: 2 }));
+    expect(peak).to.deep.equal({ SymbolTable: 2, MetadataComponentDependency: 2 });
+  });
+
   it('flows entry-interface config and includeRisky through dead.run', async () => {
     const stub = stubConnection();
     const withInterfaces = (interfaces: string[]) => {

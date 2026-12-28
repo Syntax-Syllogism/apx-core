@@ -1,7 +1,7 @@
 {
   "name": "@syntax-syllogism/apx-core",
   "description": "Shared apx engine: the AEP code generators and dead-code analysis behind the sf apx CLI plugin and the Apx VS Code extension.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "author": "Jake Richter <j.p.richter@gmail.com>",
   "license": "MIT",
   "homepage": "https://github.com/Syntax-Syllogism/apx-core#readme",
@@ -76,7 +76,7 @@
     "eslint-config-salesforce-typescript": "^7",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.3",
-    "markdownlint-cli2": "^0.24.0",
+    "markdownlint-cli2": "^0.25.0",
     "mocha": "^12.0.3",
     "prettier": "^2.8.8",
     "sinon": "^10.0.0",

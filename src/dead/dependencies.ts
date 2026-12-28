@@ -1,3 +1,4 @@
+import { mapWithConcurrency, resolveConcurrency, type DeadFetchOptions } from './pool.js';
 import type { ComponentRef, DeadConnection } from './types.js';
 
 const BATCH_SIZE = 200;
@@ -24,7 +25,12 @@ const addRef = (map: Map<string, ComponentRef[]>, id: string, ref: ComponentRef)
   map.set(id, refs);
 };
 
-export const fetchDependencyGraph = async (conn: DeadConnection, candidateIds: string[]): Promise<DependencyGraph> => {
+export const fetchDependencyGraph = async (
+  conn: DeadConnection,
+  candidateIds: string[],
+  options: DeadFetchOptions = {}
+): Promise<DependencyGraph> => {
+  const concurrency = resolveConcurrency(options);
   const candidateSet = new Set(candidateIds);
   const inbound = new Map<string, ComponentRef[]>();
   const outbound = new Map<string, ComponentRef[]>();
@@ -48,7 +54,8 @@ export const fetchDependencyGraph = async (conn: DeadConnection, candidateIds: s
     return { records: [...left.records, ...right.records], incomplete: [...left.incomplete, ...right.incomplete] };
   };
 
-  const results = await Promise.all(batches.map(fetchBatch));
+  // Only top-level batches are pooled. A split retries its halves one at a time inside its parent's slot.
+  const results = await mapWithConcurrency(batches, concurrency, fetchBatch);
 
   for (const result of results) {
     for (const row of result.records) {

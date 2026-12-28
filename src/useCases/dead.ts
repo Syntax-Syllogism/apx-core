@@ -50,13 +50,15 @@ export const dead: ReadUseCase<typeof deadOptionsSchema, DeadUseCaseResult> = {
       },
     };
     startProgress(ctx, 'inventory');
-    const candidates = await fetchClassInventory(queries);
+    const fetchOptions = { concurrency: parsed.concurrency };
+    const candidates = await fetchClassInventory(queries, fetchOptions);
     startProgress(ctx, 'bindings');
     const bindings = await scanBindings(queries);
     startProgress(ctx, 'dependencies');
     const graph = await fetchDependencyGraph(
       queries,
-      candidates.map(({ id }) => id)
+      candidates.map(({ id }) => id),
+      fetchOptions
     );
     startProgress(ctx, 'classify');
     const result: DeadUseCaseResult = {

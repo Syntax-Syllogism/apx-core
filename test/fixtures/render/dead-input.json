@@ -58,6 +58,48 @@
       }
     }
   ],
+  "removalGroups": [
+    {
+      "subjects": [
+        {
+          "id": "d1",
+          "name": "Unused",
+          "bucket": "dead",
+          "round": 2,
+          "reason": "No inbound references",
+          "referrers": [],
+          "risk": "di",
+          "riskDetail": "Unbound interface implementation"
+        }
+      ],
+      "tests": [],
+      "requires": []
+    },
+    {
+      "subjects": [
+        {
+          "id": "d2",
+          "name": "TestedUnused",
+          "bucket": "test-only",
+          "round": 1,
+          "reason": "No inbound references",
+          "referrers": [{ "id": "t1", "name": "UnusedTest", "type": "ApexClass" }]
+        }
+      ],
+      "tests": [
+        {
+          "id": "t1",
+          "name": "UnusedTest",
+          "bucket": "test-of-dead",
+          "round": 1,
+          "reason": "No inbound references",
+          "referrers": [],
+          "subject": { "id": "d2", "name": "TestedUnused", "type": "ApexClass" }
+        }
+      ],
+      "requires": []
+    }
+  ],
   "retained": [
     {
       "id": "r1",

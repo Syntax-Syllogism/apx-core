@@ -10,9 +10,22 @@ import {
   renderDestructiveChanges,
   renderEmptyPackage,
 } from '../../src/dead/destructiveManifest.js';
-import type { DeadCodeResult } from '../../src/dead/types.js';
+import type { DeadClassFinding, DeadCodeResult, RemovalGroup } from '../../src/dead/types.js';
 
-const result = (): DeadCodeResult => ({
+const group = (
+  result: DeadCodeResult,
+  subjects: string[],
+  tests: string[] = [],
+  requires: number[] = []
+): RemovalGroup => {
+  const all = [...result.dead, ...result.testOnly, ...result.testOfDead];
+  const named = (name: string): DeadClassFinding => all.find((finding) => finding.name === name)!;
+  return { subjects: subjects.map(named), tests: tests.map(named), requires };
+};
+const weatherGroup = (result: DeadCodeResult): RemovalGroup =>
+  group(result, ['WeatherService'], ['WeatherServiceTest']);
+
+const buckets = (): DeadCodeResult => ({
   scanned: 5,
   rounds: 1,
   dead: [{ id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] }],
@@ -39,9 +52,16 @@ const result = (): DeadCodeResult => ({
   ],
   retained: [{ id: '4', name: 'Retained', bucket: 'retained', round: 0, reason: 'retained', referrers: [] }],
   suppressed: [{ id: '5', name: 'LiveEntry', bucket: 'suppressed', round: 0, reason: '@AuraEnabled', referrers: [] }],
+  removalGroups: [],
   bindingSources: [],
   withoutSymbolTable: 0,
 });
+
+const result = (): DeadCodeResult => {
+  const findings = buckets();
+  findings.removalGroups = [group(findings, ['OldHelper']), weatherGroup(findings)];
+  return findings;
+};
 
 describe('writeDestructiveManifest', () => {
   it('renders XML as pure strings and escapes member names and versions', () => {
@@ -67,24 +87,47 @@ describe('writeDestructiveManifest', () => {
     }
   });
 
-  it('reports missing paired tests before any writes', async () => {
+  it('keeps a subject whose paired test is missing from the result', () => {
     const findings = result();
     findings.testOfDead = [];
-    try {
-      await writeDestructiveManifest(findings, {
-        outputBase: '/unused',
-        apiVersion: '60.0',
-        deadOnly: false,
-        dryRun: true,
-      });
-      expect.fail('Expected test pairing failure');
-    } catch (error) {
-      expect(isApxError(error)).to.equal(true);
-      if (!isApxError(error)) throw error;
-      expect(error.code).to.equal('test-pairing-invariant');
-      expect(error.message).to.equal('Test pairing invariant failed for WeatherService.');
-      expect(error.data).to.deep.equal({ name: 'WeatherService' });
-    }
+    const manifest = renderManifest(findings, '62.0', false);
+    expect(manifest.members).to.deep.equal(['OldHelper']);
+    expect(manifest.excluded.map(({ name, reason }) => [name, reason])).to.deep.equal([['WeatherService', 'referrer']]);
+  });
+
+  it('keeps a paired test when its group is excluded, naming the subjects that hold it back', () => {
+    const findings = result();
+    const test = { id: '3', name: 'WeatherServiceTest', type: 'ApexClass' };
+    const cycle = (id: string, name: string, other: { id: string; name: string }): DeadClassFinding => ({
+      id,
+      name,
+      bucket: 'dead',
+      round: 1,
+      reason: 'orphaned dependency cycle',
+      referrers: [test],
+      inboundReferrers: [{ ...other, type: 'ApexClass' }, test],
+    });
+    findings.dead = [
+      { ...cycle('20', 'A', { id: '21', name: 'B' }), risk: 'di' },
+      cycle('21', 'B', { id: '20', name: 'A' }),
+    ];
+    findings.testOnly = [];
+    findings.removalGroups = [group(findings, ['A', 'B'], ['WeatherServiceTest'])];
+    const manifest = renderManifest(findings, '62.0', false);
+    expect(manifest.members).to.deep.equal([]);
+    expect(manifest.excluded).to.deep.equal([
+      { name: 'A', reason: 'di-risk', blockedBy: [{ id: '21', name: 'B', type: 'ApexClass' }, test] },
+      { name: 'B', reason: 'referrer', blockedBy: [{ id: '20', name: 'A', type: 'ApexClass' }, test] },
+      {
+        name: 'WeatherServiceTest',
+        reason: 'referrer',
+        blockedBy: [
+          { id: '20', name: 'A', type: 'ApexClass' },
+          { id: '21', name: 'B', type: 'ApexClass' },
+        ],
+      },
+    ]);
+    expect(renderManifest(findings, '62.0', false, true).members).to.deep.equal(['A', 'B', 'WeatherServiceTest']);
   });
   it('returns an empty result when there are no dead findings', async () => {
     const findings = result();
@@ -153,6 +196,12 @@ describe('writeDestructiveManifest', () => {
       },
       { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
     ];
+    findings.removalGroups = [
+      group(findings, ['OldHelper']),
+      weatherGroup(findings),
+      group(findings, ['BlockedDead'], [], [1]),
+      group(findings, ['CascadedDead'], [], [2]),
+    ];
     const manifest = renderManifest(findings, '62.0', true);
     expect(manifest.members).to.deep.equal(['OldHelper']);
     expect(manifest.excluded).to.deep.equal([
@@ -184,7 +233,7 @@ describe('writeDestructiveManifest', () => {
             referrers: [],
             inboundReferrers: [
               { id: '21', name: 'B', type: 'ApexClass' },
-              { id: '4', name: 'Retained', type: 'ApexClass' },
+              { id: '40', name: 'Injected', type: 'ApexClass' },
             ],
           },
         ],
@@ -199,12 +248,22 @@ describe('writeDestructiveManifest', () => {
             referrers: [],
             inboundReferrers: [
               { id: '20', name: 'A', type: 'ApexClass' },
-              { id: '4', name: 'Retained', type: 'ApexClass' },
+              { id: '40', name: 'Injected', type: 'ApexClass' },
             ],
           },
         ],
       ]);
-      findings.dead = order.map((name) => byName.get(name)!);
+      const injected = {
+        id: '40',
+        name: 'Injected',
+        bucket: 'dead' as const,
+        round: 1,
+        reason: 'no inbound references',
+        risk: 'di' as const,
+        referrers: [],
+      };
+      findings.dead = [injected, ...order.map((name) => byName.get(name)!)];
+      findings.removalGroups = [group(findings, ['Injected']), group(findings, [...order], [], [0])];
       return renderManifest(findings, '62.0', true);
     };
     const expected = [
@@ -213,7 +272,7 @@ describe('writeDestructiveManifest', () => {
         reason: 'referrer',
         blockedBy: [
           { id: '21', name: 'B', type: 'ApexClass' },
-          { id: '4', name: 'Retained', type: 'ApexClass' },
+          { id: '40', name: 'Injected', type: 'ApexClass' },
         ],
       },
       {
@@ -221,9 +280,10 @@ describe('writeDestructiveManifest', () => {
         reason: 'referrer',
         blockedBy: [
           { id: '20', name: 'A', type: 'ApexClass' },
-          { id: '4', name: 'Retained', type: 'ApexClass' },
+          { id: '40', name: 'Injected', type: 'ApexClass' },
         ],
       },
+      { name: 'Injected', reason: 'di-risk', blockedBy: [] },
     ];
     for (const order of [
       ['A', 'B'],
@@ -235,7 +295,7 @@ describe('writeDestructiveManifest', () => {
     }
   });
 
-  it('records excluded members with their blocking referrers in a regular manifest', () => {
+  it('never selects a finding that classification did not group', () => {
     const findings = result();
     findings.dead = [
       {
@@ -249,6 +309,7 @@ describe('writeDestructiveManifest', () => {
       },
       { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
     ];
+    findings.removalGroups = [group(findings, ['OldHelper']), weatherGroup(findings)];
     const manifest = renderManifest(findings, '62.0', false);
     expect(manifest.members).to.deep.equal(['OldHelper', 'WeatherService', 'WeatherServiceTest']);
     expect(manifest.excluded).to.deep.equal([
@@ -283,6 +344,11 @@ describe('writeDestructiveManifest', () => {
         inboundReferrers: [{ id: '30', name: 'InjectedImpl', type: 'ApexClass' }],
       },
       { id: '1', name: 'OldHelper', bucket: 'dead', round: 1, reason: 'no inbound references', referrers: [] },
+    ];
+    findings.removalGroups = [
+      group(findings, ['OldHelper']),
+      group(findings, ['InjectedImpl']),
+      group(findings, ['Downstream'], [], [1]),
     ];
     const manifest = renderManifest(findings, '62.0', true);
     expect(manifest.members).to.deep.equal(['OldHelper']);

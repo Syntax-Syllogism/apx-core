@@ -2,6 +2,8 @@ import { expect } from 'chai';
 import sinon from 'sinon';
 import { fetchClassInventory } from '../../src/dead/inventory.js';
 import type { DeadConnection, SymbolTable } from '../../src/dead/types.js';
+import { isApxError } from '../../src/errors.js';
+import { deferredQueries, queriedIds } from './deferred.js';
 
 const connection = (query: sinon.SinonStub): DeadConnection => ({
   tooling: { autoFetchQuery: query },
@@ -47,4 +49,51 @@ describe('fetchClassInventory', () => {
     expect(inventory[2].symbolTable).to.equal(null);
     expect(inventory[200].symbolTable).to.equal(table);
   });
+
+  const rows = Array.from({ length: 1700 }, (_, index) => ({ Id: `id${index}`, Name: `Class${index}` }));
+  const table: SymbolTable = {
+    tableDeclaration: { annotations: [], modifiers: [] },
+    methods: [],
+    interfaces: [],
+    parentClass: '',
+    innerClasses: [],
+  };
+  const inventoryPage = (soql: string): { done: boolean; totalSize: number; records: unknown[] } => {
+    const records = soql.includes('SymbolTable') ? queriedIds(soql).map((Id) => ({ Id, SymbolTable: table })) : rows;
+    return { done: true, totalSize: records.length, records };
+  };
+
+  for (const concurrency of [undefined, 2, 6]) {
+    it(`keeps ${concurrency ?? 'four by default'} symbol-table batches in flight and keeps class order`, async () => {
+      const fake = deferredQueries(inventoryPage);
+      const conn: DeadConnection = { tooling: { autoFetchQuery: fake.query }, query: fake.query };
+      const inventory = await fake.drain(fetchClassInventory(conn, { concurrency }));
+      expect(fake.stats).to.deep.equal({ peak: concurrency ?? 4, calls: 10 });
+      expect(inventory.map(({ id }) => id)).to.deep.equal(rows.map(({ Id }) => Id));
+      expect(inventory.every(({ symbolTable }) => symbolTable === table)).to.equal(true);
+    });
+  }
+
+  it('starts no further batches after one fails', async () => {
+    const fake = deferredQueries((soql) => {
+      if (soql.includes('SymbolTable')) throw new Error('limit exceeded');
+      return inventoryPage(soql);
+    });
+    const conn: DeadConnection = { tooling: { autoFetchQuery: fake.query }, query: fake.query };
+    const error = await fake.drain(fetchClassInventory(conn, { concurrency: 2 })).catch((cause: unknown) => cause);
+    expect((error as Error).message).to.equal('limit exceeded');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fake.stats.calls).to.equal(3);
+  });
+
+  for (const concurrency of [0, -1, 1.5, Number.NaN]) {
+    it(`rejects a concurrency of ${concurrency} before querying`, async () => {
+      const query = sinon.stub();
+      const error = await fetchClassInventory(connection(query), { concurrency }).catch((cause: unknown) => cause);
+      if (!isApxError(error)) throw new Error('Expected an ApxError');
+      expect(error.code).to.equal('invalid-concurrency');
+      expect(error.data).to.deep.equal({ concurrency });
+      expect(query.called).to.equal(false);
+    });
+  }
 });
